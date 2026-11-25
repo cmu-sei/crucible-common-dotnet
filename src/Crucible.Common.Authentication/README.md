@@ -25,12 +25,16 @@ transformation, so a page load does not rebuild them on every request.
   `IDistributedCache` (or a `HybridCache` implementation with a backplane, such as FusionCache) shares entries
   between pods without changing the apps.
 
-The loader runs on the request that missed. If that request stops waiting while others still wait on the same load,
-the load carries on after the request has ended, so the loader should create its own scope instead of using the
-request's scoped services. The claims the token itself carries are not cached; add the cached claims to each
-request's principal.
+The loader runs on the request that missed, and that request always waits for it to finish, so the loader may use
+the request's scoped services (such as its `DbContext`). The claims the token itself carries are not cached; add the
+cached claims to each request's principal.
 
-- **Don't pass the request's cancellation token into the loader.** Other requests share its result.
+- **No cancellation token, on purpose.** `HybridCache` lets a caller with a cancellable token stop waiting while
+  others still wait, and then runs the load on the thread pool, outside the request. The first request could then
+  end, and its scope be disposed, while the load still uses its services. Without a token, the first request waits
+  for the load, so its services outlive it. A request that is aborted meanwhile finishes the load first, and other
+  requests still share its result.
+- **Don't pass the request's cancellation token into the loader** either. Other requests share its result.
 - **Don't re-enter.** A loader that asks the cache for the same key, directly or through something it triggers (an
   entity event handler fired by its `SaveChanges`, for example), waits on itself and never returns.
 

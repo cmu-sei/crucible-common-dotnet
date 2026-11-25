@@ -47,8 +47,8 @@ public interface IPermissionClaimsCache
     /// </param>
     /// <param name="load">
     /// Builds the claims from the database. Runs at most once at a time per key, shared by every caller waiting on it.
-    /// It runs on the first caller's request, but if that caller stops waiting while others still do, it carries on
-    /// after the first request has ended, so it must not use that request's scoped services: create its own scope.
+    /// It runs on the first caller's request, and that caller always waits for it to finish, so it may use that
+    /// request's scoped services, such as its <c>DbContext</c>.
     /// <para>
     /// Do not pass the calling request's cancellation token into the load: other requests share its result, and an
     /// aborted request would fail them all.
@@ -58,12 +58,17 @@ public interface IPermissionClaimsCache
     /// event handler its <c>SaveChanges</c> fires: that call waits for the load it is part of, and never returns.
     /// </para>
     /// </param>
-    /// <param name="cancellationToken">Stops a caller waiting on another caller's load; the load itself carries on.</param>
+    /// <remarks>
+    /// There is no cancellation token on purpose. Given a cancellable token, <see cref="HybridCache"/> lets that caller
+    /// stop waiting while others still wait, and runs the load on the thread pool, outside the caller's request. The
+    /// first request could then end, and its scope be disposed, while the load still uses its services. Without a
+    /// token the load runs on the first caller's request, which waits for it, so a load may use that request's
+    /// services. A request aborted meanwhile finishes the load before it ends.
+    /// </remarks>
     Task<IReadOnlyList<Claim>> GetOrLoadAsync(
         Guid userId,
         string fingerprint,
-        Func<Task<PermissionClaimsLoadResult>> load,
-        CancellationToken cancellationToken = default);
+        Func<Task<PermissionClaimsLoadResult>> load);
 
     /// <summary>
     /// Drops every entry for the user, whatever its fingerprint. A load already in flight is not kept once it
@@ -137,8 +142,7 @@ public sealed class PermissionClaimsCache : IPermissionClaimsCache
     public async Task<IReadOnlyList<Claim>> GetOrLoadAsync(
         Guid userId,
         string fingerprint,
-        Func<Task<PermissionClaimsLoadResult>> load,
-        CancellationToken cancellationToken = default)
+        Func<Task<PermissionClaimsLoadResult>> load)
     {
         ArgumentNullException.ThrowIfNull(load);
         var key = $"{userId:N}:{fingerprint ?? string.Empty}";
@@ -155,7 +159,8 @@ public sealed class PermissionClaimsCache : IPermissionClaimsCache
             },
             _entryOptions,
             [AllTag, UserTag(userId)],
-            cancellationToken).ConfigureAwait(false);
+            // never a cancellable token: see the remarks on IPermissionClaimsCache.GetOrLoadAsync
+            CancellationToken.None).ConfigureAwait(false);
 
         // not cacheable, or invalidated while it loaded: drop it so the next caller loads again
         if (!keep || Volatile.Read(ref _generation) != generation)
