@@ -19,7 +19,9 @@ public class PermissionClaimsCacheTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static PermissionClaimsCache NewCache(TimeSpan? expiration = null, TimeProvider? time = null)
+    private ServiceProvider _provider = null!;
+
+    private PermissionClaimsCache NewCache(TimeSpan? expiration = null, TimeProvider? time = null)
     {
         var services = new ServiceCollection();
         if (time != null)
@@ -27,10 +29,20 @@ public class PermissionClaimsCacheTests
             services.AddMemoryCache(options => options.Clock = new TimeProviderClock(time));
 #pragma warning restore CS0618
         services.AddHybridCache();
-        var provider = services.BuildServiceProvider();
+        services.AddScoped<LoadServices>();
+        _provider = services.BuildServiceProvider();
         return new PermissionClaimsCache(
-            provider.GetRequiredService<HybridCache>(),
+            _provider.GetRequiredService<HybridCache>(),
+            _provider.GetRequiredService<IServiceScopeFactory>(),
             new PermissionClaimsCacheOptions { Expiration = expiration ?? TimeSpan.FromMinutes(5) });
+    }
+
+    /// <summary>Stands in for an app's <c>DbContext</c>: a scoped service that knows when its scope is disposed.</summary>
+    private sealed class LoadServices : IDisposable
+    {
+        public bool Disposed { get; private set; }
+
+        public void Dispose() => Disposed = true;
     }
 
 #pragma warning disable CS0618
@@ -40,7 +52,7 @@ public class PermissionClaimsCacheTests
     }
 #pragma warning restore CS0618
 
-    private Func<Task<PermissionClaimsLoadResult>> Load(string value, bool cacheable = true) => () =>
+    private Func<LoadServices, Task<PermissionClaimsLoadResult>> Load(string value, bool cacheable = true) => _ =>
     {
         Interlocked.Increment(ref _loads);
         return Task.FromResult(new PermissionClaimsLoadResult([new Claim("permission", value)], cacheable));
@@ -53,8 +65,8 @@ public class PermissionClaimsCacheTests
     {
         var cache = NewCache();
 
-        await cache.GetOrLoadAsync(UserA, "fp", Load("first"));
-        var claims = await cache.GetOrLoadAsync(UserA, "fp", Load("second"));
+        await cache.GetOrLoadAsync<LoadServices>(UserA, "fp", Load("first"));
+        var claims = await cache.GetOrLoadAsync<LoadServices>(UserA, "fp", Load("second"));
 
         Assert.Equal("first", Value(claims));
         Assert.Equal(1, _loads);
@@ -68,7 +80,7 @@ public class PermissionClaimsCacheTests
         const int callers = 64;
         using var start = new Barrier(callers);
 
-        async Task<PermissionClaimsLoadResult> SlowLoad()
+        async Task<PermissionClaimsLoadResult> SlowLoad(LoadServices _)
         {
             Interlocked.Increment(ref _loads);
             await gate.Task;
@@ -80,7 +92,7 @@ public class PermissionClaimsCacheTests
             .Select(_ => Task.Factory.StartNew(() =>
             {
                 start.SignalAndWait(TestContext.Current.CancellationToken);
-                return cache.GetOrLoadAsync(UserA, "fp", SlowLoad);
+                return cache.GetOrLoadAsync<LoadServices>(UserA, "fp", SlowLoad);
             }, TestContext.Current.CancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default).Unwrap())
             .ToArray();
 
@@ -100,14 +112,14 @@ public class PermissionClaimsCacheTests
         var cache = NewCache();
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        async Task<PermissionClaimsLoadResult> SlowLoad()
+        async Task<PermissionClaimsLoadResult> SlowLoad(LoadServices _)
         {
             Interlocked.Increment(ref _loads);
             await gate.Task;
             return new PermissionClaimsLoadResult([new Claim("permission", "shared")]);
         }
 
-        var calls = Enumerable.Range(0, 20).Select(_ => cache.GetOrLoadAsync(UserA, "fp", SlowLoad)).ToArray();
+        var calls = Enumerable.Range(0, 20).Select(_ => cache.GetOrLoadAsync<LoadServices>(UserA, "fp", SlowLoad)).ToArray();
 
         Assert.All(calls, call => Assert.False(call.IsCompleted));
         gate.SetResult();
@@ -120,11 +132,11 @@ public class PermissionClaimsCacheTests
     {
         var time = new FakeTimeProvider();
         var cache = NewCache(TimeSpan.FromMinutes(5), time);
-        await cache.GetOrLoadAsync(UserA, "fp", Load("first"));
-        Assert.Equal("first", Value(await cache.GetOrLoadAsync(UserA, "fp", Load("second"))));
+        await cache.GetOrLoadAsync<LoadServices>(UserA, "fp", Load("first"));
+        Assert.Equal("first", Value(await cache.GetOrLoadAsync<LoadServices>(UserA, "fp", Load("second"))));
 
         time.Advance(TimeSpan.FromMinutes(6));
-        Assert.Equal("second", Value(await cache.GetOrLoadAsync(UserA, "fp", Load("second"))));
+        Assert.Equal("second", Value(await cache.GetOrLoadAsync<LoadServices>(UserA, "fp", Load("second"))));
         Assert.Equal(2, _loads);
     }
 
@@ -133,8 +145,8 @@ public class PermissionClaimsCacheTests
     {
         var cache = NewCache(TimeSpan.Zero);
 
-        await cache.GetOrLoadAsync(UserA, "fp", Load("first"));
-        await cache.GetOrLoadAsync(UserA, "fp", Load("second"));
+        await cache.GetOrLoadAsync<LoadServices>(UserA, "fp", Load("first"));
+        await cache.GetOrLoadAsync<LoadServices>(UserA, "fp", Load("second"));
 
         Assert.Equal(2, _loads);
     }
@@ -144,8 +156,8 @@ public class PermissionClaimsCacheTests
     {
         var cache = NewCache(TimeSpan.FromSeconds(-5));
 
-        await cache.GetOrLoadAsync(UserA, "fp", Load("first"));
-        await cache.GetOrLoadAsync(UserA, "fp", Load("second"));
+        await cache.GetOrLoadAsync<LoadServices>(UserA, "fp", Load("first"));
+        await cache.GetOrLoadAsync<LoadServices>(UserA, "fp", Load("second"));
 
         Assert.Equal(2, _loads);
     }
@@ -157,28 +169,28 @@ public class PermissionClaimsCacheTests
     public async Task An_infinite_or_huge_expiration_keeps_entries_until_they_are_invalidated(long ticks)
     {
         var cache = NewCache(ticks == -1 ? Timeout.InfiniteTimeSpan : TimeSpan.FromTicks(ticks));
-        await cache.GetOrLoadAsync(UserA, "fp", Load("first"));
+        await cache.GetOrLoadAsync<LoadServices>(UserA, "fp", Load("first"));
 
         await Task.Delay(TimeSpan.FromMilliseconds(200), Ct);
-        Assert.Equal("first", Value(await cache.GetOrLoadAsync(UserA, "fp", Load("second"))));
+        Assert.Equal("first", Value(await cache.GetOrLoadAsync<LoadServices>(UserA, "fp", Load("second"))));
 
         await cache.Invalidate(UserA);
-        Assert.Equal("second", Value(await cache.GetOrLoadAsync(UserA, "fp", Load("second"))));
+        Assert.Equal("second", Value(await cache.GetOrLoadAsync<LoadServices>(UserA, "fp", Load("second"))));
     }
 
     [Fact]
     public async Task Invalidating_a_user_drops_every_fingerprint_of_theirs_and_nobody_elses()
     {
         var cache = NewCache();
-        await cache.GetOrLoadAsync(UserA, "fp-1", Load("a1"));
-        await cache.GetOrLoadAsync(UserA, "fp-2", Load("a2"));
-        await cache.GetOrLoadAsync(UserB, "fp-1", Load("b1"));
+        await cache.GetOrLoadAsync<LoadServices>(UserA, "fp-1", Load("a1"));
+        await cache.GetOrLoadAsync<LoadServices>(UserA, "fp-2", Load("a2"));
+        await cache.GetOrLoadAsync<LoadServices>(UserB, "fp-1", Load("b1"));
 
         await cache.Invalidate(UserA);
 
-        Assert.Equal("a1-new", Value(await cache.GetOrLoadAsync(UserA, "fp-1", Load("a1-new"))));
-        Assert.Equal("a2-new", Value(await cache.GetOrLoadAsync(UserA, "fp-2", Load("a2-new"))));
-        Assert.Equal("b1", Value(await cache.GetOrLoadAsync(UserB, "fp-1", Load("b1-new"))));
+        Assert.Equal("a1-new", Value(await cache.GetOrLoadAsync<LoadServices>(UserA, "fp-1", Load("a1-new"))));
+        Assert.Equal("a2-new", Value(await cache.GetOrLoadAsync<LoadServices>(UserA, "fp-2", Load("a2-new"))));
+        Assert.Equal("b1", Value(await cache.GetOrLoadAsync<LoadServices>(UserB, "fp-1", Load("b1-new"))));
         Assert.Equal(5, _loads);
     }
 
@@ -186,13 +198,13 @@ public class PermissionClaimsCacheTests
     public async Task Invalidating_everything_drops_every_user()
     {
         var cache = NewCache();
-        await cache.GetOrLoadAsync(UserA, "fp", Load("a"));
-        await cache.GetOrLoadAsync(UserB, "fp", Load("b"));
+        await cache.GetOrLoadAsync<LoadServices>(UserA, "fp", Load("a"));
+        await cache.GetOrLoadAsync<LoadServices>(UserB, "fp", Load("b"));
 
         await cache.InvalidateAll();
 
-        Assert.Equal("a-new", Value(await cache.GetOrLoadAsync(UserA, "fp", Load("a-new"))));
-        Assert.Equal("b-new", Value(await cache.GetOrLoadAsync(UserB, "fp", Load("b-new"))));
+        Assert.Equal("a-new", Value(await cache.GetOrLoadAsync<LoadServices>(UserA, "fp", Load("a-new"))));
+        Assert.Equal("b-new", Value(await cache.GetOrLoadAsync<LoadServices>(UserB, "fp", Load("b-new"))));
     }
 
     /// <summary>
@@ -205,18 +217,18 @@ public class PermissionClaimsCacheTests
         var cache = NewCache();
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        async Task<PermissionClaimsLoadResult> StaleLoad()
+        async Task<PermissionClaimsLoadResult> StaleLoad(LoadServices _)
         {
             await gate.Task;
             return new PermissionClaimsLoadResult([new Claim("permission", "stale")]);
         }
 
-        var inFlight = cache.GetOrLoadAsync(UserA, "fp", StaleLoad);
+        var inFlight = cache.GetOrLoadAsync<LoadServices>(UserA, "fp", StaleLoad);
         await cache.Invalidate(UserA);
         gate.SetResult();
 
         Assert.Equal("stale", Value(await inFlight));
-        Assert.Equal("fresh", Value(await cache.GetOrLoadAsync(UserA, "fp", Load("fresh"))));
+        Assert.Equal("fresh", Value(await cache.GetOrLoadAsync<LoadServices>(UserA, "fp", Load("fresh"))));
     }
 
     [Fact]
@@ -225,18 +237,18 @@ public class PermissionClaimsCacheTests
         var cache = NewCache();
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        async Task<PermissionClaimsLoadResult> StaleLoad()
+        async Task<PermissionClaimsLoadResult> StaleLoad(LoadServices _)
         {
             await gate.Task;
             return new PermissionClaimsLoadResult([new Claim("permission", "stale")]);
         }
 
-        var inFlight = cache.GetOrLoadAsync(UserA, "fp", StaleLoad);
+        var inFlight = cache.GetOrLoadAsync<LoadServices>(UserA, "fp", StaleLoad);
         await cache.InvalidateAll();
         gate.SetResult();
         await inFlight;
 
-        Assert.Equal("fresh", Value(await cache.GetOrLoadAsync(UserA, "fp", Load("fresh"))));
+        Assert.Equal("fresh", Value(await cache.GetOrLoadAsync<LoadServices>(UserA, "fp", Load("fresh"))));
     }
 
     [Fact]
@@ -245,22 +257,22 @@ public class PermissionClaimsCacheTests
         var cache = NewCache();
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        async Task<PermissionClaimsLoadResult> FailingLoad()
+        async Task<PermissionClaimsLoadResult> FailingLoad(LoadServices _)
         {
             Interlocked.Increment(ref _loads);
             await gate.Task;
             throw new InvalidOperationException("database unavailable");
         }
 
-        var first = cache.GetOrLoadAsync(UserA, "fp", FailingLoad);
-        var joined = cache.GetOrLoadAsync(UserA, "fp", FailingLoad);
+        var first = cache.GetOrLoadAsync<LoadServices>(UserA, "fp", FailingLoad);
+        var joined = cache.GetOrLoadAsync<LoadServices>(UserA, "fp", FailingLoad);
         gate.SetResult();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => first);
         await Assert.ThrowsAsync<InvalidOperationException>(() => joined);
         Assert.Equal(1, _loads);
 
-        Assert.Equal("recovered", Value(await cache.GetOrLoadAsync(UserA, "fp", Load("recovered"))));
+        Assert.Equal("recovered", Value(await cache.GetOrLoadAsync<LoadServices>(UserA, "fp", Load("recovered"))));
     }
 
     [Fact]
@@ -268,8 +280,8 @@ public class PermissionClaimsCacheTests
     {
         var cache = NewCache();
 
-        await cache.GetOrLoadAsync(UserA, "fp", Load("unknown user", cacheable: false));
-        var claims = await cache.GetOrLoadAsync(UserA, "fp", Load("known user"));
+        await cache.GetOrLoadAsync<LoadServices>(UserA, "fp", Load("unknown user", cacheable: false));
+        var claims = await cache.GetOrLoadAsync<LoadServices>(UserA, "fp", Load("known user"));
 
         Assert.Equal("known user", Value(claims));
         Assert.Equal(2, _loads);
@@ -282,11 +294,11 @@ public class PermissionClaimsCacheTests
         var observer = PermissionClaimsFingerprint.Create(["observer"], []);
         var admin = PermissionClaimsFingerprint.Create(["administrator"], []);
 
-        await cache.GetOrLoadAsync(UserA, observer, Load("observer"));
-        var claims = await cache.GetOrLoadAsync(UserA, admin, Load("administrator"));
+        await cache.GetOrLoadAsync<LoadServices>(UserA, observer, Load("observer"));
+        var claims = await cache.GetOrLoadAsync<LoadServices>(UserA, admin, Load("administrator"));
 
         Assert.Equal("administrator", Value(claims));
-        Assert.Equal("observer", Value(await cache.GetOrLoadAsync(UserA, observer, Load("other"))));
+        Assert.Equal("observer", Value(await cache.GetOrLoadAsync<LoadServices>(UserA, observer, Load("other"))));
         Assert.Equal(2, _loads);
     }
 
@@ -302,7 +314,7 @@ public class PermissionClaimsCacheTests
         var request = new AsyncLocal<string?>();
         string? seenByLoad = null;
 
-        async Task<PermissionClaimsLoadResult> LoadOnThisRequest()
+        async Task<PermissionClaimsLoadResult> LoadOnThisRequest(LoadServices _)
         {
             await Task.Yield();
             seenByLoad = request.Value;
@@ -310,8 +322,35 @@ public class PermissionClaimsCacheTests
         }
 
         request.Value = "request-1";
-        Assert.Equal("loaded", Value(await cache.GetOrLoadAsync(UserA, "fp", LoadOnThisRequest)));
+        Assert.Equal("loaded", Value(await cache.GetOrLoadAsync<LoadServices>(UserA, "fp", LoadOnThisRequest)));
         Assert.Equal("request-1", seenByLoad);
+    }
+
+    /// <summary>
+    /// The load gets its service from a scope of its own, not the caller's, and that scope is disposed once the load
+    /// finishes, so a load never depends on the request of whichever caller started it.
+    /// </summary>
+    [Fact]
+    public async Task The_load_gets_its_service_from_a_scope_of_its_own()
+    {
+        var cache = NewCache();
+        await using var request = _provider.CreateAsyncScope();
+        var callersService = request.ServiceProvider.GetRequiredService<LoadServices>();
+        LoadServices? loadsService = null;
+        var disposedDuringLoad = true;
+
+        await cache.GetOrLoadAsync<LoadServices>(UserA, "fp", services =>
+        {
+            loadsService = services;
+            disposedDuringLoad = services.Disposed;
+            return Task.FromResult(new PermissionClaimsLoadResult([new Claim("permission", "loaded")]));
+        });
+
+        Assert.NotNull(loadsService);
+        Assert.NotSame(callersService, loadsService);
+        Assert.False(disposedDuringLoad);
+        Assert.True(loadsService.Disposed);
+        Assert.False(callersService.Disposed);
     }
 
     [Fact]

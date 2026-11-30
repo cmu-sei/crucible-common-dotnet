@@ -38,6 +38,7 @@ public static class PermissionClaimsCacheServiceCollectionExtensions
         services.TryAddSingleton<IPermissionClaimsCache>(serviceProvider =>
             new PermissionClaimsCache(
                 serviceProvider.GetRequiredService<HybridCache>(),
+                serviceProvider.GetRequiredService<IServiceScopeFactory>(),
                 serviceProvider.GetRequiredService<IOptions<PermissionClaimsCacheOptions>>().Value));
 
         return services;

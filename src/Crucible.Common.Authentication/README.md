@@ -25,16 +25,16 @@ transformation, so a page load does not rebuild them on every request.
   `IDistributedCache` (or a `HybridCache` implementation with a backplane, such as FusionCache) shares entries
   between pods without changing the apps.
 
-The loader runs on the request that missed, and that request always waits for it to finish, so the loader may use
-the request's scoped services (such as its `DbContext`). The claims the token itself carries are not cached; add the
-cached claims to each request's principal.
+The claims the token itself carries are not cached; add the cached claims to each request's principal.
 
-- **No cancellation token, on purpose.** `HybridCache` lets a caller with a cancellable token stop waiting while
-  others still wait, and then runs the load on the thread pool, outside the request. The first request could then
-  end, and its scope be disposed, while the load still uses its services. Without a token, the first request waits
-  for the load, so its services outlive it. A request that is aborted meanwhile finishes the load first, and other
-  requests still share its result.
-- **Don't pass the request's cancellation token into the loader** either. Other requests share its result.
+- **The loader gets its own scope.** `GetOrLoadAsync<TService>` creates a scope for each load, resolves
+  `TService` (usually the app's `DbContext`) from it and passes it in, then disposes the scope. Several requests
+  share one load, so the loader must not use the calling request's scoped services or its cancellation token. Build
+  the claims in a static method that takes the service as a parameter, so they are out of reach.
+- **No cancellation token, on purpose.** Given a cancellable token, `HybridCache` lets that caller stop waiting while
+  others still wait, and runs the load on the thread pool, outside every caller's request, where state that follows
+  the request (such as the `HttpContext` from `IHttpContextAccessor`) is gone. Without one, the load runs on the
+  first caller's request, which waits for it. A request aborted meanwhile finishes the load first.
 - **Don't re-enter.** A loader that asks the cache for the same key, directly or through something it triggers (an
   entity event handler fired by its `SaveChanges`, for example), waits on itself and never returns.
 
@@ -44,14 +44,18 @@ services.AddPermissionClaimsCache(options => options.Expiration = TimeSpan.FromS
 
 // in the app's claims service
 var fingerprint = PermissionClaimsFingerprint.Create(tokenRoles, tokenGroups);
-var claims = await _cache.GetOrLoadAsync(userId, fingerprint, async () =>
+var claims = await _cache.GetOrLoadAsync<AppDbContext>(userId, fingerprint,
+    db => LoadClaims(db, userId, name, tokenRoles, tokenGroups));
+identity.AddClaims(claims);
+
+// static, so it can only use the DbContext it is given
+static async Task<PermissionClaimsLoadResult> LoadClaims(AppDbContext db, Guid userId, ...)
 {
-    var user = await ValidateUser(...);
+    var user = await ValidateUser(db, ...);
     return user is null
         ? new PermissionClaimsLoadResult([], Cacheable: false)
-        : new PermissionClaimsLoadResult(await GetPermissionClaims(...));
-});
-identity.AddClaims(claims);
+        : new PermissionClaimsLoadResult(await GetPermissionClaims(db, ...));
+}
 
 // when a membership changes
 await _cache.Invalidate(userId);

@@ -3,6 +3,7 @@
 
 using System.ComponentModel;
 using Microsoft.Extensions.Caching.Hybrid;
+using Microsoft.Extensions.DependencyInjection;
 using System.Security.Claims;
 
 namespace Crucible.Common.Authentication.Claims;
@@ -46,29 +47,33 @@ public interface IPermissionClaimsCache
     /// an entry. Use <see cref="PermissionClaimsFingerprint.Create(IEnumerable{string}?[])"/>. Never the token id.
     /// </param>
     /// <param name="load">
-    /// Builds the claims from the database. Runs at most once at a time per key, shared by every caller waiting on it.
-    /// It runs on the first caller's request, and that caller always waits for it to finish, so it may use that
-    /// request's scoped services, such as its <c>DbContext</c>.
+    /// Builds the claims from the database, using a <typeparamref name="TService"/> resolved from a scope the cache
+    /// creates for this load and disposes after it. Runs at most once at a time per key, shared by every caller
+    /// waiting on it.
     /// <para>
-    /// Do not pass the calling request's cancellation token into the load: other requests share its result, and an
-    /// aborted request would fail them all.
+    /// Take everything the load needs from the service it is given or from plain values, never from the calling
+    /// request: that request's scoped services (its <c>DbContext</c>) and its cancellation token belong to just one
+    /// of the callers sharing the load. Building the claims in a static method that takes the service as a parameter
+    /// keeps them out of reach.
     /// </para>
     /// <para>
     /// The load must not ask this cache for the same key, directly or from anything it triggers, such as an entity
     /// event handler its <c>SaveChanges</c> fires: that call waits for the load it is part of, and never returns.
     /// </para>
     /// </param>
+    /// <typeparam name="TService">The scoped service the load uses, usually the app's <c>DbContext</c>.</typeparam>
     /// <remarks>
     /// There is no cancellation token on purpose. Given a cancellable token, <see cref="HybridCache"/> lets that caller
-    /// stop waiting while others still wait, and runs the load on the thread pool, outside the caller's request. The
-    /// first request could then end, and its scope be disposed, while the load still uses its services. Without a
-    /// token the load runs on the first caller's request, which waits for it, so a load may use that request's
-    /// services. A request aborted meanwhile finishes the load before it ends.
+    /// stop waiting while others still wait, and runs the load on the thread pool, outside every caller's request,
+    /// where state that follows the request (such as the <c>HttpContext</c> that <c>IHttpContextAccessor</c> returns)
+    /// is gone. Without a token the load runs on the first caller's request, which waits for it. A request aborted
+    /// meanwhile finishes the load before it ends.
     /// </remarks>
-    Task<IReadOnlyList<Claim>> GetOrLoadAsync(
+    Task<IReadOnlyList<Claim>> GetOrLoadAsync<TService>(
         Guid userId,
         string fingerprint,
-        Func<Task<PermissionClaimsLoadResult>> load);
+        Func<TService, Task<PermissionClaimsLoadResult>> load)
+        where TService : notnull;
 
     /// <summary>
     /// Drops every entry for the user, whatever its fingerprint. A load already in flight is not kept once it
@@ -103,6 +108,7 @@ public sealed class PermissionClaimsCache : IPermissionClaimsCache
     private static readonly TimeSpan MaxExpiration = TimeSpan.FromDays(3650);
 
     private readonly HybridCache _cache;
+    private readonly IServiceScopeFactory _scopes;
     private readonly HybridCacheEntryOptions _entryOptions;
 
     // bumped by every invalidation, so a load that started before one is not kept: tag removal only covers entries
@@ -111,16 +117,19 @@ public sealed class PermissionClaimsCache : IPermissionClaimsCache
 
     /// <summary>A cache over the given <see cref="HybridCache"/>, with the given settings or the defaults.</summary>
     /// <param name="cache">The hybrid cache entries are stored in.</param>
+    /// <param name="scopes">Creates the scope each load resolves its service from.</param>
     /// <param name="options">Settings; read once, here. Defaults to a <see cref="PermissionClaimsCacheOptions"/> as constructed.</param>
     /// <remarks>
     /// Usually registered as a singleton with
     /// <see cref="PermissionClaimsCacheServiceCollectionExtensions.AddPermissionClaimsCache"/>: one cache per process,
     /// shared by every request.
     /// </remarks>
-    public PermissionClaimsCache(HybridCache cache, PermissionClaimsCacheOptions? options = null)
+    public PermissionClaimsCache(HybridCache cache, IServiceScopeFactory scopes, PermissionClaimsCacheOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(cache);
+        ArgumentNullException.ThrowIfNull(scopes);
         _cache = cache;
+        _scopes = scopes;
         var expiration = (options ?? new PermissionClaimsCacheOptions()).Expiration;
 
         // InfiniteTimeSpan is -1 ms, so it has to be told apart from the negative values that mean "keep nothing"
@@ -139,10 +148,11 @@ public sealed class PermissionClaimsCache : IPermissionClaimsCache
                 };
     }
 
-    public async Task<IReadOnlyList<Claim>> GetOrLoadAsync(
+    public async Task<IReadOnlyList<Claim>> GetOrLoadAsync<TService>(
         Guid userId,
         string fingerprint,
-        Func<Task<PermissionClaimsLoadResult>> load)
+        Func<TService, Task<PermissionClaimsLoadResult>> load)
+        where TService : notnull
     {
         ArgumentNullException.ThrowIfNull(load);
         var key = $"{userId:N}:{fingerprint ?? string.Empty}";
@@ -153,7 +163,9 @@ public sealed class PermissionClaimsCache : IPermissionClaimsCache
             key,
             async _ =>
             {
-                var result = await load().ConfigureAwait(false);
+                // a scope of the load's own, so it never depends on the request of whichever caller started it
+                await using var scope = _scopes.CreateAsyncScope();
+                var result = await load(scope.ServiceProvider.GetRequiredService<TService>()).ConfigureAwait(false);
                 keep = result.Cacheable;
                 return new CachedClaims((result.Claims ?? []).Select(c => new CachedClaim(c.Type, c.Value)).ToArray());
             },
