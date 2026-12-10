@@ -51,6 +51,23 @@ public class SessionTeardownTests(ProbeDatabase database, ProbeAppFactory factor
     }
 
     [Fact]
+    public async Task Waiting_for_a_busy_session_stops_when_cancelled_and_leaves_it_open()
+    {
+        var (gate, path) = Gate();
+        var session = Guid.Parse(SessionId);
+
+        var request = Client().GetAsync(path, Ct);
+        await WaitUntil(() => Task.FromResult(gate.Waiting == 1), "the request to reach the server");
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => Factory.Sessions.WhenIdle(session, new CancellationToken(canceled: true)));
+        Assert.Equal(1, Factory.Sessions.Running(session));
+
+        gate.Release();
+        await AssertStatus(System.Net.HttpStatusCode.OK, await request);
+    }
+
+    [Fact]
     public async Task A_closed_session_routes_no_more_requests()
     {
         var session = Guid.NewGuid();

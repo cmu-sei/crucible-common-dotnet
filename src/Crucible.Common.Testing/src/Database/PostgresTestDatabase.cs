@@ -170,13 +170,16 @@ public sealed class PostgresTestDatabase<TContext> : ITestDatabaseSessionSource<
 
         await using (var context = CreateContextFor(_templateDatabase, CreateServices()))
         {
-            await context.Database.MigrateAsync();
-
+            // Before migrating: on a provider that isn't relational, MigrateAsync would throw first,
+            // with a message that doesn't say the context ignored the configuration it was given.
             if (!context.Database.IsNpgsql())
             {
                 throw new InvalidOperationException(
-                    $"The test database context runs on {context.Database.ProviderName}, not Npgsql.");
+                    $"The test database context runs on {context.Database.ProviderName}, not Npgsql. " +
+                    "CreateContext must apply the configuration it is given.");
             }
+
+            await context.Database.MigrateAsync();
 
             var pending = (await context.Database.GetPendingMigrationsAsync()).ToArray();
 
