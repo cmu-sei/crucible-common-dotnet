@@ -42,17 +42,6 @@ public class LogRoutingTests(ProbeDatabase database, ProbeAppFactory factory) : 
     }
 
     [Fact]
-    public void A_line_outside_any_request_goes_to_the_diagnostic_messages()
-    {
-        var sink = new RecordingSink();
-        var logger = Logger(new TestSessions(sink), httpContext: null);
-
-        logger.LogWarning("startup {Thing}", "noise");
-
-        Assert.Equal(["warn: probe[0] startup noise"], sink.Messages);
-    }
-
-    [Fact]
     public void A_line_after_its_test_ended_goes_to_the_diagnostic_messages_tagged_with_the_session()
     {
         var sink = new RecordingSink();
@@ -61,9 +50,24 @@ public class LogRoutingTests(ProbeDatabase database, ProbeAppFactory factory) : 
         var session = Guid.NewGuid();
         _ = sessions.Open(session, Session, output);
 
-        Logger(sessions, RequestUnder(session)).LogInformation("late");
+        LoggerProviderTests.Logger(sessions, LoggerProviderTests.RequestUnder(session)).LogInformation("late");
 
         Assert.Equal([$"[{TestSessions.HeaderName} {session}] info: probe[0] late"], sink.Messages);
+    }
+}
+
+/// <summary>The logger provider and its registrations on their own: no host, no database.</summary>
+public class LoggerProviderTests
+{
+    [Fact]
+    public void A_line_outside_any_request_goes_to_the_diagnostic_messages()
+    {
+        var sink = new RecordingSink();
+        var logger = Logger(new TestSessions(sink), httpContext: null);
+
+        logger.LogWarning("startup {Thing}", "noise");
+
+        Assert.Equal(["warn: probe[0] startup noise"], sink.Messages);
     }
 
     [Fact]
@@ -109,12 +113,12 @@ public class LogRoutingTests(ProbeDatabase database, ProbeAppFactory factory) : 
         var output = new RecordingOutput();
         using var provider = new ServiceCollection().AddTestOutputLogging(output).BuildServiceProvider();
 
-        provider.GetRequiredService<ILogger<LogRoutingTests>>().LogInformation("from a test-built provider");
+        provider.GetRequiredService<ILogger<LoggerProviderTests>>().LogInformation("from a test-built provider");
 
         Assert.Contains(output.Lines, x => x.EndsWith("from a test-built provider", StringComparison.Ordinal));
     }
 
-    private static ILogger Logger(TestSessions sessions, HttpContext? httpContext)
+    internal static ILogger Logger(TestSessions sessions, HttpContext? httpContext)
     {
         var accessor = Substitute.For<IHttpContextAccessor>();
         accessor.HttpContext.Returns(httpContext);
@@ -122,7 +126,7 @@ public class LogRoutingTests(ProbeDatabase database, ProbeAppFactory factory) : 
         return new TestSessionLoggerProvider(sessions, accessor).CreateLogger("probe");
     }
 
-    private static DefaultHttpContext RequestUnder(Guid session)
+    internal static DefaultHttpContext RequestUnder(Guid session)
     {
         var context = new DefaultHttpContext();
         context.Request.Headers[TestSessions.HeaderName] = session.ToString();

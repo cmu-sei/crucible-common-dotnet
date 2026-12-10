@@ -64,7 +64,6 @@ public sealed class StubHttpMessageHandler : HttpMessageHandler
     private readonly Lock _recording = new();
     private readonly Lock _routing = new();
 
-    private readonly List<string> _requests = [];
     private readonly List<SentRequest> _sent = [];
     private readonly List<Rule> _rules = [];
     private volatile bool _refusesUnmatched;
@@ -82,7 +81,7 @@ public sealed class StubHttpMessageHandler : HttpMessageHandler
         {
             lock (_recording)
             {
-                return [.. _requests];
+                return [.. _sent.Select(x => x.Uri)];
             }
         }
     }
@@ -225,7 +224,6 @@ public sealed class StubHttpMessageHandler : HttpMessageHandler
         // because Requests and Sent snapshot under the same lock.
         lock (_recording)
         {
-            _requests.Add(uri);
             _sent.Add(captured);
         }
 

@@ -89,6 +89,13 @@ public class AuthenticationTests(ProbeDatabase database, ProbeAppFactory factory
         await AssertStatus(HttpStatusCode.Unauthorized, await ClientFor(Guid.NewGuid(), null).GetAsync("/whoami/api-key", Ct));
     }
 
+    private async Task<List<ProbeClaim>> WhoAmI(HttpClient client) =>
+        await ReadAsync<List<ProbeClaim>>(await client.GetAsync("/whoami", Ct));
+}
+
+/// <summary>What <c>AddTestAuthentication</c> registers, on a bare service collection.</summary>
+public class AuthenticationRegistrationTests
+{
     [Fact]
     public async Task A_new_scheme_is_added_and_made_the_default()
     {
@@ -105,7 +112,4 @@ public class AuthenticationTests(ProbeDatabase database, ProbeAppFactory factory
         Assert.Equal(TestAuthHandler.SchemeName, (await schemes.GetDefaultAuthenticateSchemeAsync())!.Name);
         Assert.Equal(TestAuthHandler.SchemeName, (await schemes.GetDefaultChallengeSchemeAsync())!.Name);
     }
-
-    private async Task<List<ProbeClaim>> WhoAmI(HttpClient client) =>
-        await ReadAsync<List<ProbeClaim>>(await client.GetAsync("/whoami", Ct));
 }

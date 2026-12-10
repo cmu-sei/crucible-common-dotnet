@@ -52,7 +52,11 @@ public class FactoryTests(ProbeDatabase database, ProbeAppFactory factory) : Pro
         Assert.Equal(before + 1, ProbeStartup.Builds);
         Assert.True(fresh.HasStarted);
     }
+}
 
+/// <summary>The outbound HTTP stub on its own, over a plain <c>HttpClient</c>.</summary>
+public class StubHttpMessageHandlerTests
+{
     [Fact]
     public async Task A_stalled_route_answers_once_its_task_completes()
     {
@@ -60,8 +64,9 @@ public class FactoryTests(ProbeDatabase database, ProbeAppFactory factory) : Pro
         var handler = new StubHttpMessageHandler().Stalls("slow", release.Task, """{"data":1}""");
         using var client = new HttpClient(handler) { BaseAddress = new Uri("http://stub.test/") };
 
-        var pending = client.GetStringAsync("slow", Ct);
-        await Task.Delay(TimeSpan.FromMilliseconds(50), Ct);
+        var ct = TestContext.Current.CancellationToken;
+        var pending = client.GetStringAsync("slow", ct);
+        await Task.Delay(TimeSpan.FromMilliseconds(50), ct);
         Assert.False(pending.IsCompleted);
 
         release.SetResult();
