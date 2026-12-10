@@ -3,11 +3,11 @@
 
 using Crucible.Common.Testing;
 using Crucible.Common.Testing.ProbeApi;
-using Crucible.Common.Tests.Testing.Support;
+using Crucible.Common.Testing.Tests.Support;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Crucible.Common.Tests.Testing;
+namespace Crucible.Common.Testing.Tests;
 
 public class DatabaseHarnessTests(ProbeDatabase database) : ProbeDatabaseTestBase(database)
 {
@@ -67,7 +67,7 @@ public class DatabaseHarnessTests(ProbeDatabase database) : ProbeDatabaseTestBas
     public void The_banner_names_the_assembly_and_the_provider()
     {
         Assert.Equal(
-            "[Crucible.Common.Tests] database provider: PostgreSQL (postgres:16-alpine, real migrations)",
-            PostgresTestDatabase<ProbeDbContext>.Banner("Crucible.Common.Tests"));
+            "[Crucible.Common.Testing.Tests] database provider: PostgreSQL (postgres:16-alpine, real migrations)",
+            PostgresTestDatabase<ProbeDbContext>.Banner("Crucible.Common.Testing.Tests"));
     }
 }

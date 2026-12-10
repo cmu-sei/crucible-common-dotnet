@@ -54,5 +54,5 @@ factory is where host log lines that no test owns go (startup, background work);
 
 ## Tests of the harness
 
-`test/Crucible.Common.Tests/src/Testing` in this repository, against the small API in
+`test/Crucible.Common.Testing.Tests` in this repository, against the small API in
 `test/Crucible.Common.Testing.ProbeApi`. Docker must be running.

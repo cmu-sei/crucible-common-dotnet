@@ -3,7 +3,7 @@
 
 using Crucible.Common.Testing;
 using Crucible.Common.Testing.ProbeApi;
-using Crucible.Common.Tests.Testing.Support;
+using Crucible.Common.Testing.Tests.Support;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
@@ -13,7 +13,7 @@ using Xunit.Sdk;
 [assembly: AssemblyFixture(typeof(ProbeDatabase))]
 [assembly: AssemblyFixture(typeof(ProbeAppFactory))]
 
-namespace Crucible.Common.Tests.Testing.Support;
+namespace Crucible.Common.Testing.Tests.Support;
 
 /// <summary>A marker each session's services hold, so a test can tell which services a context got.</summary>
 public sealed class SessionMarker
@@ -28,7 +28,7 @@ public sealed class ProbeDatabase : ITestDatabaseSessionSource<ProbeDbContext>, 
     public static PostgresTestDatabase<ProbeDbContext> Server { get; } = new(new()
     {
         Name = "probe",
-        TestAssembly = "Crucible.Common.Tests",
+        TestAssembly = "Crucible.Common.Testing.Tests",
         CreateContext = (configure, services) =>
         {
             var builder = new DbContextOptionsBuilder<ProbeDbContext>();

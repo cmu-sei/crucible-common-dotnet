@@ -4,7 +4,7 @@
 using System.Collections.Concurrent;
 using Xunit.Sdk;
 
-namespace Crucible.Common.Tests.Testing.Support;
+namespace Crucible.Common.Testing.Tests.Support;
 
 /// <summary>A test output that keeps its lines, and can be made to act as one whose test has ended.</summary>
 public sealed class RecordingOutput : ITestOutputHelper

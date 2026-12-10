@@ -27,13 +27,22 @@ jobs:
       contents: read
     with:
       test-project: test/Crucible.Common.Tests
+      expect-postgres: false
+
+  testing-tests:
+    uses: cmu-sei/Crucible-Github-Actions/.github/workflows/dotnet-test.yaml@dotnet-test-v1
+    permissions:
+      contents: read
+    with:
+      test-project: test/Crucible.Common.Testing.Tests
       expect-postgres: true
+      artifact-name: test-results-testing
 
   # Builds and packs only (auth-mode: trusted). nuget.org rejects a trusted-
   # publishing token issued to a reusable workflow in another repository, so
   # the push happens in the publish job below, which this file defines.
   pack:
-    needs: build-and-test
+    needs: [build-and-test, testing-tests]
     uses: cmu-sei/Crucible-Github-Actions/.github/workflows/nuget-release.yaml@nuget-v1
     permissions:
       contents: read

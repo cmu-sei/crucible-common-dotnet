@@ -12,7 +12,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="Crucible.Common.Tests" />
+    <InternalsVisibleTo Include="Crucible.Common.Testing.Tests" />
   </ItemGroup>
 
   <ItemGroup>

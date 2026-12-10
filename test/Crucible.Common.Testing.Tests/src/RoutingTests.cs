@@ -5,9 +5,9 @@ using System.Net;
 using System.Net.Http.Json;
 using Crucible.Common.Testing;
 using Crucible.Common.Testing.ProbeApi;
-using Crucible.Common.Tests.Testing.Support;
+using Crucible.Common.Testing.Tests.Support;
 
-namespace Crucible.Common.Tests.Testing;
+namespace Crucible.Common.Testing.Tests;
 
 public class RoutingTests(ProbeDatabase database, ProbeAppFactory factory) : ProbeTestBase(database, factory)
 {

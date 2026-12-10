@@ -14,6 +14,7 @@
   </Folder>
   <Folder Name="/test/">
     <Project Path="test/Crucible.Common.Testing.ProbeApi/Crucible.Common.Testing.ProbeApi.csproj" />
+    <Project Path="test/Crucible.Common.Testing.Tests/Crucible.Common.Testing.Tests.csproj" />
     <Project Path="test/Crucible.Common.Tests/Crucible.Common.Tests.csproj" />
   </Folder>
 </Solution>

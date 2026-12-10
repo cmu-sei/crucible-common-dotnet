@@ -4,9 +4,9 @@
 using System.Net;
 using Crucible.Common.Testing;
 using Crucible.Common.Testing.ProbeApi;
-using Crucible.Common.Tests.Testing.Support;
+using Crucible.Common.Testing.Tests.Support;
 
-namespace Crucible.Common.Tests.Testing;
+namespace Crucible.Common.Testing.Tests;
 
 public class FactoryTests(ProbeDatabase database, ProbeAppFactory factory) : ProbeTestBase(database, factory)
 {

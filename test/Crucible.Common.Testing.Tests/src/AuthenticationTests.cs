@@ -5,12 +5,12 @@ using System.Net;
 using System.Net.Http.Headers;
 using Crucible.Common.Testing;
 using Crucible.Common.Testing.ProbeApi;
-using Crucible.Common.Tests.Testing.Support;
+using Crucible.Common.Testing.Tests.Support;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Crucible.Common.Tests.Testing;
+namespace Crucible.Common.Testing.Tests;
 
 public class AuthenticationTests(ProbeDatabase database, ProbeAppFactory factory) : ProbeTestBase(database, factory)
 {
