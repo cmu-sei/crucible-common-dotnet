@@ -19,6 +19,7 @@ public class StartupCheckTests
     [InlineData("Probe")]
     [InlineData("pro\"be")]
     [InlineData("a_name_long_enough_to_be_cut_short_by_postgres")]
+    [InlineData("probe\n")]
     public void A_name_that_cannot_prefix_a_database_name_is_refused(string name)
     {
         var error = Assert.Throws<ArgumentException>(() => new PostgresTestDatabase<ProbeDbContext>(new()

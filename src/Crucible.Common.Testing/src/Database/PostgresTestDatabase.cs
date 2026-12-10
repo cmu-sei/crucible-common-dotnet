@@ -93,7 +93,7 @@ public sealed class PostgresTestDatabase<TContext> : ITestDatabaseSessionSource<
         ArgumentNullException.ThrowIfNull(options);
         ArgumentException.ThrowIfNullOrWhiteSpace(options.Name);
 
-        if (!System.Text.RegularExpressions.Regex.IsMatch(options.Name, "^[a-z0-9_]{1,40}$"))
+        if (!System.Text.RegularExpressions.Regex.IsMatch(options.Name, "^[a-z0-9_]{1,40}\\z"))
         {
             throw new ArgumentException(
                 "Name must be at most 40 lower-case letters, digits and '_': it prefixes database names, " +
@@ -150,14 +150,19 @@ public sealed class PostgresTestDatabase<TContext> : ITestDatabaseSessionSource<
     /// <summary>Stops and removes the container, if a session ever started it.</summary>
     public async ValueTask DisposeAsync()
     {
-        if (_hostSession.IsValueCreated && _hostSession.Value.IsCompletedSuccessfully)
+        try
         {
-            await DisposeServicesAsync(_hostSession.Value.Result.Services);
+            if (_hostSession.IsValueCreated && _hostSession.Value.IsCompletedSuccessfully)
+            {
+                await DisposeServicesAsync(_hostSession.Value.Result.Services);
+            }
         }
-
-        if (_container is not null)
+        finally
         {
-            await _container.DisposeAsync();
+            if (_container is not null)
+            {
+                await _container.DisposeAsync();
+            }
         }
     }
 
@@ -186,37 +191,42 @@ public sealed class PostgresTestDatabase<TContext> : ITestDatabaseSessionSource<
 
         var templateServices = CreateServices();
 
-        await using (var context = CreateContextFor(_templateDatabase, templateServices))
+        try
         {
-            // Before migrating: on a provider that isn't relational, MigrateAsync would throw first,
-            // with a message that doesn't say the context ignored the configuration it was given.
-            if (!context.Database.IsNpgsql())
+            await using (var context = CreateContextFor(_templateDatabase, templateServices))
             {
-                throw new InvalidOperationException(
-                    $"The test database context runs on {context.Database.ProviderName}, not Npgsql. " +
-                    "CreateContext must apply the configuration it is given.");
-            }
+                // Before migrating: on a provider that isn't relational, MigrateAsync would throw first,
+                // with a message that doesn't say the context ignored the configuration it was given.
+                if (!context.Database.IsNpgsql())
+                {
+                    throw new InvalidOperationException(
+                        $"The test database context runs on {context.Database.ProviderName}, not Npgsql. " +
+                        "CreateContext must apply the configuration it is given.");
+                }
 
-            await context.Database.MigrateAsync();
+                await context.Database.MigrateAsync();
 
-            var pending = (await context.Database.GetPendingMigrationsAsync()).ToArray();
+                var pending = (await context.Database.GetPendingMigrationsAsync()).ToArray();
 
-            if (pending.Length > 0)
-            {
-                throw new InvalidOperationException(
-                    $"The template database still has pending migrations: {string.Join(", ", pending)}.");
-            }
+                if (pending.Length > 0)
+                {
+                    throw new InvalidOperationException(
+                        $"The template database still has pending migrations: {string.Join(", ", pending)}.");
+                }
 
-            AppliedMigrations = [.. await context.Database.GetAppliedMigrationsAsync()];
+                AppliedMigrations = [.. await context.Database.GetAppliedMigrationsAsync()];
 
-            if (AppliedMigrations.Count == 0)
-            {
-                throw new InvalidOperationException(
-                    "No migrations were applied to the template database. Check MigrationsAssembly.");
+                if (AppliedMigrations.Count == 0)
+                {
+                    throw new InvalidOperationException(
+                        "No migrations were applied to the template database. Check MigrationsAssembly.");
+                }
             }
         }
-
-        await DisposeServicesAsync(templateServices);
+        finally
+        {
+            await DisposeServicesAsync(templateServices);
+        }
 
         // Load-bearing. CREATE DATABASE ... TEMPLATE fails while any session is connected to the
         // template, and disposing a connection returns it to the pool rather than closing it.
