@@ -86,14 +86,19 @@ public abstract class DatabaseTestBase<TContext>(ITestDatabaseSessionSource<TCon
     {
         GC.SuppressFinalize(this);
 
-        if (Db is not null)
+        try
         {
-            await Db.DisposeAsync();
+            if (Db is not null)
+            {
+                await Db.DisposeAsync();
+            }
         }
-
-        if (Session is not null)
+        finally
         {
-            await Session.DisposeAsync();
+            if (Session is not null)
+            {
+                await Session.DisposeAsync();
+            }
         }
     }
 }
