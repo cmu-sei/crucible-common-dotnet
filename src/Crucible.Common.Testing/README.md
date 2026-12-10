@@ -4,9 +4,10 @@ The integration-test harness shared by the Crucible APIs. A test drives the appl
 (`WebApplicationFactory`) through its real routes, middleware, claims transformer and handlers, over a
 PostgreSQL database no other test can see. Only collaborators that leave the process are replaced.
 
-Reference it from the test project, beside `Microsoft.AspNetCore.Mvc.Testing` (its build targets, which
-write the entry point's content-root manifest, do not flow through a package dependency). The test project
-supplies `xunit.v3`; this package depends only on `xunit.v3.extensibility.core` and `xunit.v3.assert`.
+Reference it from the test project. It brings `Microsoft.AspNetCore.Mvc.Testing` with its build targets,
+which write the entry point's content-root manifest, so the test project needs no reference of its own. The
+test project supplies `xunit.v3`; this package depends only on `xunit.v3.extensibility.core` and
+`xunit.v3.assert`.
 
 ## What it provides
 

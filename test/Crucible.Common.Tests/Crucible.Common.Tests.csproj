@@ -33,9 +33,6 @@
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="10.11.1" />
     <PackageReference Include="xunit.v3" Version="4.0.4" />
-    <!-- Referenced directly as well as through Crucible.Common.Testing: its build targets write the
-         probe API's content-root manifest, and they do not flow through a package dependency. -->
-    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.16" />
     <PackageReference Include="coverlet.MTP" Version="10.1.0" />
   </ItemGroup>
 

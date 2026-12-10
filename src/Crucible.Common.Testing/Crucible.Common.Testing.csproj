@@ -24,9 +24,11 @@
          assertions, never the xunit.v3 meta-package, which makes a project a test project. -->
     <PackageReference Include="xunit.v3.extensibility.core" Version="4.0.4" />
     <PackageReference Include="xunit.v3.assert" Version="4.0.4" />
-    <!-- Consumers reference Mvc.Testing themselves as well: its build targets, which write the
-         entry point's content-root manifest, do not flow to a project that gets it transitively. -->
-    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.16" />
+    <!-- WebApplicationFactory, for hosting any ASP.NET Core app in process (not only MVC). Its build
+         targets copy the app's deps.json and write the content-root manifest the factory reads; it
+         ships them as buildTransitive, and PrivateAssets="none" lets them flow through this package, so
+         a test project needs no reference of its own. -->
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.16" PrivateAssets="none" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.16" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.16" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
