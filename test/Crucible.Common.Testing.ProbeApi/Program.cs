@@ -34,10 +34,10 @@ var app = builder.Build();
 // starts.
 using (var scope = app.Services.CreateScope())
 {
-    ProbeStartup.ItemsAtStartup = await scope.ServiceProvider.GetRequiredService<ProbeDbContext>().Items.CountAsync();
+    ProbeStartup.Started(
+        app.Configuration["Probe:HostId"] ?? "",
+        await scope.ServiceProvider.GetRequiredService<ProbeDbContext>().Items.CountAsync());
 }
-
-Interlocked.Increment(ref ProbeStartup.Builds);
 
 app.Use(async (context, next) =>
 {
@@ -136,13 +136,23 @@ public partial class Program;
 
 namespace Crucible.Common.Testing.ProbeApi
 {
-    /// <summary>What the startup code saw: the harness tests' view of <c>Program.Main</c>.</summary>
+    /// <summary>
+    /// What the startup code saw: the harness tests' view of <c>Program.Main</c>, per host, since test
+    /// classes running in parallel build hosts of their own. A host is named by its <c>Probe:HostId</c>
+    /// setting.
+    /// </summary>
     public static class ProbeStartup
     {
-        public static int ItemsAtStartup = -1;
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (int Builds, int Items)> _hosts = new();
 
-        /// <summary>How many hosts ran <c>Program.Main</c> to the end of its startup code.</summary>
-        public static int Builds;
+        /// <summary>How many times a host named <paramref name="hostId"/> ran <c>Program.Main</c>'s startup code.</summary>
+        public static int Builds(string hostId) => _hosts.TryGetValue(hostId, out var host) ? host.Builds : 0;
+
+        /// <summary>The items that host's startup code counted, or -1 if it never ran.</summary>
+        public static int ItemsAtStartup(string hostId) => _hosts.TryGetValue(hostId, out var host) ? host.Items : -1;
+
+        internal static void Started(string hostId, int items) =>
+            _hosts.AddOrUpdate(hostId, (1, items), (_, host) => (host.Builds + 1, items));
     }
 
     public sealed record ProbeClaim(string Type, string Value, string ValueType);

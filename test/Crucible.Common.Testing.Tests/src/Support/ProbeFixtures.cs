@@ -16,9 +16,14 @@ using Xunit.Sdk;
 namespace Crucible.Common.Testing.Tests.Support;
 
 /// <summary>A marker each session's services hold, so a test can tell which services a context got.</summary>
-public sealed class SessionMarker
+public sealed class SessionMarker : IDisposable
 {
     public Guid Id { get; } = Guid.NewGuid();
+
+    /// <summary>Set when the session's services are disposed.</summary>
+    public bool Disposed { get; private set; }
+
+    public void Dispose() => Disposed = true;
 }
 
 /// <summary>The run's PostgreSQL server for the probe API, as an application's <c>DatabaseFixture</c> is.</summary>
@@ -53,6 +58,9 @@ public sealed class ProbeAppFactory(IMessageSink diagnostics) : CrucibleApiFacto
 
     public const string Issuer = "https://issuer.test";
 
+    /// <summary>Names this factory's host to the probe, whose startup records are kept per host.</summary>
+    public string HostId { get; } = Guid.NewGuid().ToString("n");
+
     protected override IReadOnlyDictionary<string, Uri> HttpClientBaseAddresses { get; } =
         new Dictionary<string, Uri> { ["upstream"] = new("http://upstream.test/") };
 
@@ -62,6 +70,7 @@ public sealed class ProbeAppFactory(IMessageSink diagnostics) : CrucibleApiFacto
 
         builder.UseEnvironment("Production");
         builder.UseSetting("Authorization:AuthorizationScope", Scope);
+        builder.UseSetting("Probe:HostId", HostId);
 
         builder.ConfigureTestServices(services =>
         {

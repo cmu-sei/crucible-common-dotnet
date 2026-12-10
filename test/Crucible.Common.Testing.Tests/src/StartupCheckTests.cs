@@ -15,12 +15,28 @@ public sealed class EmptyDbContext(DbContextOptions<EmptyDbContext> options) : D
 /// </summary>
 public class StartupCheckTests
 {
+    [Theory]
+    [InlineData("Probe")]
+    [InlineData("pro\"be")]
+    [InlineData("a_name_long_enough_to_be_cut_short_by_postgres")]
+    public void A_name_that_cannot_prefix_a_database_name_is_refused(string name)
+    {
+        var error = Assert.Throws<ArgumentException>(() => new PostgresTestDatabase<ProbeDbContext>(new()
+        {
+            Name = name,
+            TestAssembly = "Crucible.Common.Testing.Tests",
+            CreateContext = (_, _) => throw new InvalidOperationException("never reached")
+        }));
+
+        Assert.StartsWith("Name must be at most 40 lower-case letters", error.Message);
+    }
+
     [Fact]
     public async Task A_context_that_ignores_the_postgres_configuration_is_refused()
     {
         await using var database = new PostgresTestDatabase<ProbeDbContext>(new()
         {
-            Name = "wrong-provider",
+            Name = "wrong_provider",
             TestAssembly = "Crucible.Common.Testing.Tests",
             CreateContext = (_, _) => new ProbeDbContext(
                 new DbContextOptionsBuilder<ProbeDbContext>().UseInMemoryDatabase("wrong-provider").Options)
@@ -36,7 +52,7 @@ public class StartupCheckTests
     {
         await using var database = new PostgresTestDatabase<EmptyDbContext>(new()
         {
-            Name = "no-migrations",
+            Name = "no_migrations",
             TestAssembly = "Crucible.Common.Testing.Tests",
             CreateContext = (configure, _) =>
             {

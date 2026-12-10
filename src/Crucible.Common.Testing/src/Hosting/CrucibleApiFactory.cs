@@ -102,8 +102,20 @@ public abstract class CrucibleApiFactory<TEntryPoint>(IMessageSink? diagnostics 
     /// <c>base.CreateHost</c> returns once the host has started, and a deferred host starts only after
     /// <c>Main</c> has run.
     /// </remarks>
+    /// <exception cref="NotSupportedException">
+    /// A factory made from this one by <c>WithWebHostBuilder</c> exists. It would get this factory's one
+    /// host, built without its configuration, and stop that host when disposed.
+    /// </exception>
     protected override IHost CreateHost(IHostBuilder builder)
     {
+        if (Factories.Count > 0)
+        {
+            throw new NotSupportedException(
+                $"{GetType().Name} builds one host and hands it to every caller, so a factory made by " +
+                "WithWebHostBuilder would get that host without its own configuration. Derive a factory " +
+                "that overrides ConfigureWebHost instead, and use it as a class fixture.");
+        }
+
         lock (_creating)
         {
             if (_host is null)

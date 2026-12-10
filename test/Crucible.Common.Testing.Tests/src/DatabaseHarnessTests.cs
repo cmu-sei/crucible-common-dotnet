@@ -55,6 +55,17 @@ public class DatabaseHarnessTests(ProbeDatabase database) : ProbeDatabaseTestBas
     }
 
     [Fact]
+    public async Task Ending_a_session_disposes_its_services()
+    {
+        var other = await Database.BeginSessionAsync();
+        var marker = other.Services.GetRequiredService<SessionMarker>();
+
+        await other.DisposeAsync();
+
+        Assert.True(marker.Disposed);
+    }
+
+    [Fact]
     public void The_host_session_is_one_database_for_the_run()
     {
         var first = ProbeDatabase.Server.HostSession();

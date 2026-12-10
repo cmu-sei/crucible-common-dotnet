@@ -61,7 +61,7 @@ public class RoutingTests(ProbeDatabase database, ProbeAppFactory factory) : Pro
     {
         await AssertStatus(HttpStatusCode.NotFound, await Client().GetAsync($"/items/{Guid.NewGuid()}", Ct));
 
-        Assert.Equal(0, ProbeStartup.ItemsAtStartup);
+        Assert.Equal(0, ProbeStartup.ItemsAtStartup(Factory.HostId));
     }
 
     [Fact]

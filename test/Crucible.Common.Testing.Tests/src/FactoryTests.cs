@@ -5,6 +5,7 @@ using System.Net;
 using Crucible.Common.Testing;
 using Crucible.Common.Testing.ProbeApi;
 using Crucible.Common.Testing.Tests.Support;
+using Microsoft.AspNetCore.SignalR;
 
 namespace Crucible.Common.Testing.Tests;
 
@@ -42,14 +43,25 @@ public class FactoryTests(ProbeDatabase database, ProbeAppFactory factory) : Pro
     }
 
     [Fact]
+    public async Task A_factory_made_by_WithWebHostBuilder_is_refused_rather_than_handed_the_one_host()
+    {
+        await using var fresh = new ProbeAppFactory(new RecordingSink());
+        var derived = fresh.WithWebHostBuilder(_ => { });
+
+        var error = Assert.Throws<NotSupportedException>(() => derived.CreateClient());
+
+        Assert.Contains("Derive a factory that overrides ConfigureWebHost", error.Message);
+        Assert.Equal(0, ProbeStartup.Builds(fresh.HostId));
+    }
+
+    [Fact]
     public async Task Tests_asking_for_their_first_client_at_once_share_one_host()
     {
         await using var fresh = new ProbeAppFactory(new RecordingSink());
-        var before = ProbeStartup.Builds;
 
         await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() => fresh.CreateClient().Dispose(), Ct)));
 
-        Assert.Equal(before + 1, ProbeStartup.Builds);
+        Assert.Equal(1, ProbeStartup.Builds(fresh.HostId));
         Assert.True(fresh.HasStarted);
     }
 }
@@ -72,5 +84,35 @@ public class StubHttpMessageHandlerTests
         release.SetResult();
 
         Assert.Equal("""{"data":1}""", await pending);
+    }
+
+    [Fact]
+    public async Task An_arranged_uri_matches_however_its_escapes_are_spelled()
+    {
+        var handler = new StubHttpMessageHandler().RespondJson("http://STUB.test/a%20file?q=1%2C2", new { ok = true });
+        using var client = new HttpClient(handler);
+
+        var response = await client.GetAsync("http://stub.test/a%20file?q=1%2C2", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+}
+
+/// <summary>The hub recorder on its own.</summary>
+public class HubRecorderTests
+{
+    [Fact]
+    public async Task A_groups_send_naming_a_failing_group_delivers_to_none_of_them()
+    {
+        var recorder = new HubRecorder<ProbeHub>();
+        recorder.FailsFor("b", new InvalidOperationException("b is down"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => recorder.Clients.Groups(["a", "b", "c"]).SendAsync("Changed", 1, TestContext.Current.CancellationToken));
+
+        Assert.Empty(recorder.ToGroup("a"));
+        Assert.Empty(recorder.ToGroup("c"));
+        Assert.Empty(recorder.ToGroups("a", "b", "c"));
+        Assert.Empty(recorder.Calls);
     }
 }

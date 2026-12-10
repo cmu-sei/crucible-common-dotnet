@@ -117,7 +117,16 @@ public sealed class TestSessions(IMessageSink? diagnostics = null)
 
     internal void RequestStarted(Guid id) => _running.AddOrUpdate(id, 1, (_, count) => count + 1);
 
-    internal void RequestFinished(Guid id) => _running.AddOrUpdate(id, 0, (_, count) => count - 1);
+    internal void RequestFinished(Guid id)
+    {
+        int count = _running.AddOrUpdate(id, 0, (_, running) => running - 1);
+
+        // A request that outlived its session's close must not leave a count behind for the run.
+        if (count <= 0 && !_sessions.ContainsKey(id))
+        {
+            _running.TryRemove(new KeyValuePair<Guid, int>(id, count));
+        }
+    }
 
     /// <summary>
     /// Writes <paramref name="line"/> to the output of session <paramref name="id"/>, or to the host's
@@ -200,7 +209,9 @@ public sealed class TestSessionLease : IAsyncDisposable
 
         try
         {
-            await _sessions.WhenIdle(Id, TestContext.Current.CancellationToken);
+            // Not the test's token: a test that was cancelled or timed out still has requests running,
+            // and its database must outlast them. Waits.Until's budget bounds the wait.
+            await _sessions.WhenIdle(Id, CancellationToken.None);
         }
         finally
         {

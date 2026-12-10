@@ -271,11 +271,22 @@ public abstract class ApiTestBase<TContext>(ITestDatabaseSessionSource<TContext>
     /// </remarks>
     public override async ValueTask DisposeAsync()
     {
+        // Every step runs whatever an earlier one threw: a session left open would route a later
+        // request to a database that is about to be dropped. The first failure is rethrown at the end.
+        List<Exception> failures = [];
+
         try
         {
             foreach (var connection in _hubConnections)
             {
-                await connection.DisposeAsync();
+                try
+                {
+                    await connection.DisposeAsync();
+                }
+                catch (Exception ex)
+                {
+                    failures.Add(ex);
+                }
             }
 
             foreach (var client in _clients.Values)
@@ -293,6 +304,11 @@ public abstract class ApiTestBase<TContext>(ITestDatabaseSessionSource<TContext>
         finally
         {
             await base.DisposeAsync();
+        }
+
+        if (failures.Count > 0)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failures[0]);
         }
     }
 }

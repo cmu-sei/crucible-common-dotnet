@@ -101,8 +101,9 @@ public sealed class HubRecorder<THub> : IHubContext<THub> where THub : Hub
     /// <summary>
     /// Makes every send to <paramref name="groupName"/> throw <paramref name="failure"/>, for the callers
     /// that broadcast to each group in turn and must show that one failing group does not cost the others
-    /// theirs. The failed send is not recorded, because it did not happen. On a recorder one test owns, or
-    /// for a group named by an id the test owns.
+    /// theirs. The failed send is not recorded, because it did not happen: a <c>Clients.Groups(list)</c>
+    /// send naming the group throws as a whole and records nothing for any group in it. On a recorder one
+    /// test owns, or for a group named by an id the test owns.
     /// </summary>
     public void FailsFor(string groupName, Exception failure)
     {
@@ -158,7 +159,7 @@ public sealed class HubRecorder<THub> : IHubContext<THub> where THub : Hub
             Logged(
                 HubAudience.Groups,
                 groupNames,
-                new FanOutProxy([
+                new FanOutProxy(this, [
                     Proxy($"groups:{string.Join(',', groupNames)}"),
                     .. groupNames.Select(name => Proxy($"group:{name}"))]));
 
@@ -188,18 +189,24 @@ public sealed class HubRecorder<THub> : IHubContext<THub> where THub : Hub
 
         public void Record(string key, string method)
         {
+            ThrowIfFailing(key);
+            _log.Enqueue((key, method));
+        }
+
+        public void ThrowIfFailing(string key)
+        {
             if (_failures.TryGetValue(key, out var failure))
             {
                 throw failure;
             }
-
-            _log.Enqueue((key, method));
         }
     }
 
     private sealed class RecordingClientProxy(string key, RecordingClients clients) : IClientProxy
     {
         private readonly ConcurrentQueue<HubBroadcast> _messages = new();
+
+        public string Key => key;
 
         public IReadOnlyList<HubBroadcast> Messages => [.. _messages];
 
@@ -228,13 +235,19 @@ public sealed class HubRecorder<THub> : IHubContext<THub> where THub : Hub
         }
     }
 
-    private sealed class FanOutProxy(IReadOnlyList<IClientProxy> proxies) : IClientProxy
+    /// <summary>One send to several audiences: if any of them fails, none is delivered or recorded.</summary>
+    private sealed class FanOutProxy(RecordingClients clients, IReadOnlyList<RecordingClientProxy> proxies) : IClientProxy
     {
         public async Task SendCoreAsync(
             string method,
             object?[] args,
             CancellationToken cancellationToken = default)
         {
+            foreach (var proxy in proxies)
+            {
+                clients.ThrowIfFailing(proxy.Key);
+            }
+
             foreach (var proxy in proxies)
             {
                 await proxy.SendCoreAsync(method, args, cancellationToken);

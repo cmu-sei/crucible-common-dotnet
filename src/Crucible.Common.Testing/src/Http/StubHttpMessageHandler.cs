@@ -111,7 +111,7 @@ public sealed class StubHttpMessageHandler : HttpMessageHandler
         string contentType = "image/png",
         HttpStatusCode status = HttpStatusCode.OK)
     {
-        _responses[uri] = (status, content, contentType);
+        _responses[Normalized(uri)] = (status, content, contentType);
         return this;
     }
 
@@ -126,16 +126,24 @@ public sealed class StubHttpMessageHandler : HttpMessageHandler
     /// <summary>Answers requests to the absolute <paramref name="uri"/> with an empty <paramref name="status"/>.</summary>
     public StubHttpMessageHandler RespondWithStatus(string uri, HttpStatusCode status)
     {
-        _responses[uri] = (status, [], null);
+        _responses[Normalized(uri)] = (status, [], null);
         return this;
     }
 
     /// <summary>Fails the request, for the paths that handle a transport error rather than a status.</summary>
     public StubHttpMessageHandler RespondByThrowing(string uri, Exception exception)
     {
-        _failures[uri] = exception;
+        _failures[Normalized(uri)] = exception;
         return this;
     }
+
+    /// <summary>
+    /// An absolute uri in the form a request's is matched in (<c>Uri.ToString()</c>: escapes such as
+    /// <c>%20</c> decoded, the host lower-cased), so the spelling a test arranges and the one the code
+    /// under test sends meet.
+    /// </summary>
+    private static string Normalized(string uri) =>
+        Uri.TryCreate(uri, UriKind.Absolute, out var parsed) ? parsed.ToString() : uri;
 
     /// <summary>A route rule: 200 with <paramref name="body"/> serialized as <see cref="RespondJson"/> does.</summary>
     public StubHttpMessageHandler Answers(string route, object body) =>

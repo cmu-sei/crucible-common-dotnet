@@ -13,8 +13,9 @@ namespace Crucible.Common.Testing;
 public sealed class PostgresTestDatabaseOptions<TContext> where TContext : DbContext
 {
     /// <summary>
-    /// The prefix of every database name: <c>{Name}_template</c> and <c>{Name}_test_N</c>. Lower case,
-    /// for example <c>player</c>.
+    /// The prefix of every database name: <c>{Name}_template</c> and <c>{Name}_test_N</c>. Lower-case
+    /// letters, digits and <c>_</c>, at most 40 characters (PostgreSQL cuts names at 63 bytes), for
+    /// example <c>player</c>.
     /// </summary>
     public required string Name { get; init; }
 
@@ -40,8 +41,9 @@ public sealed class PostgresTestDatabaseOptions<TContext> where TContext : DbCon
 
     /// <summary>
     /// Builds the services a session's own contexts resolve from, such as the substituted mediator tests
-    /// assert on. Called once per session. The app's <c>&lt;App&gt;ContextFactory.CreateServices</c>.
-    /// Optional: without it a session's services hold logging only.
+    /// assert on. Called once per session, which owns what it returns and disposes it with the session.
+    /// The app's <c>&lt;App&gt;ContextFactory.CreateServices</c>. Optional: without it a session's
+    /// services hold logging only.
     /// </summary>
     public Func<IServiceProvider>? CreateServices { get; init; }
 }
@@ -90,6 +92,15 @@ public sealed class PostgresTestDatabase<TContext> : ITestDatabaseSessionSource<
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentException.ThrowIfNullOrWhiteSpace(options.Name);
+
+        if (!System.Text.RegularExpressions.Regex.IsMatch(options.Name, "^[a-z0-9_]{1,40}$"))
+        {
+            throw new ArgumentException(
+                "Name must be at most 40 lower-case letters, digits and '_': it prefixes database names, " +
+                "which PostgreSQL cuts at 63 bytes.",
+                nameof(options));
+        }
+
         ArgumentException.ThrowIfNullOrWhiteSpace(options.TestAssembly);
         ArgumentNullException.ThrowIfNull(options.CreateContext);
 
@@ -139,6 +150,11 @@ public sealed class PostgresTestDatabase<TContext> : ITestDatabaseSessionSource<
     /// <summary>Stops and removes the container, if a session ever started it.</summary>
     public async ValueTask DisposeAsync()
     {
+        if (_hostSession.IsValueCreated && _hostSession.Value.IsCompletedSuccessfully)
+        {
+            await DisposeServicesAsync(_hostSession.Value.Result.Services);
+        }
+
         if (_container is not null)
         {
             await _container.DisposeAsync();
@@ -168,7 +184,9 @@ public sealed class PostgresTestDatabase<TContext> : ITestDatabaseSessionSource<
                 ex);
         }
 
-        await using (var context = CreateContextFor(_templateDatabase, CreateServices()))
+        var templateServices = CreateServices();
+
+        await using (var context = CreateContextFor(_templateDatabase, templateServices))
         {
             // Before migrating: on a provider that isn't relational, MigrateAsync would throw first,
             // with a message that doesn't say the context ignored the configuration it was given.
@@ -198,6 +216,8 @@ public sealed class PostgresTestDatabase<TContext> : ITestDatabaseSessionSource<
             }
         }
 
+        await DisposeServicesAsync(templateServices);
+
         // Load-bearing. CREATE DATABASE ... TEMPLATE fails while any session is connected to the
         // template, and disposing a connection returns it to the pool rather than closing it.
         await using (var pooled = new NpgsqlConnection(ConnectionStringFor(_templateDatabase)))
@@ -216,6 +236,19 @@ public sealed class PostgresTestDatabase<TContext> : ITestDatabaseSessionSource<
     {
         Console.WriteLine(banner);
         TestContext.Current.SendDiagnosticMessage(banner);
+    }
+
+    private static async ValueTask DisposeServicesAsync(IServiceProvider services)
+    {
+        switch (services)
+        {
+            case IAsyncDisposable disposable:
+                await disposable.DisposeAsync();
+                break;
+            case IDisposable disposable:
+                disposable.Dispose();
+                break;
+        }
     }
 
     private IServiceProvider CreateServices() =>
@@ -281,6 +314,16 @@ public sealed class PostgresTestDatabase<TContext> : ITestDatabaseSessionSource<
         public TContext CreateContext(IServiceProvider services) =>
             database.CreateContextFor(DatabaseName, services);
 
-        public async ValueTask DisposeAsync() => await database.DropDatabaseAsync(DatabaseName);
+        public async ValueTask DisposeAsync()
+        {
+            try
+            {
+                await database.DropDatabaseAsync(DatabaseName);
+            }
+            finally
+            {
+                await DisposeServicesAsync(Services);
+            }
+        }
     }
 }
