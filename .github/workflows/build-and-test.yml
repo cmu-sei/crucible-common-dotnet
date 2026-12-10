@@ -1,5 +1,6 @@
-# Builds the libraries and runs Crucible.Common.Tests with the shared Crucible workflow; see the
-# .NET Build and Test section of https://github.com/cmu-sei/Crucible-Github-Actions.
+# Builds the libraries and runs Crucible.Common.Tests, Crucible.Common.Testing's own tests included,
+# with the shared Crucible workflow; see the .NET Build and Test section of
+# https://github.com/cmu-sei/Crucible-Github-Actions.
 name: Build and Test
 
 # Pull requests validate proposed changes. Pushes to main verify the result after merge.
@@ -17,5 +18,5 @@ jobs:
       contents: read
     with:
       test-project: test/Crucible.Common.Tests
-      # The EntityEvents tests start PostgreSQL themselves but print no harness banner.
-      expect-postgres: false
+      # Crucible.Common.Testing's own tests print the harness's provider banner.
+      expect-postgres: true

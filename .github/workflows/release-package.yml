@@ -11,6 +11,7 @@ on:
           - Crucible.Common.Authentication
           - Crucible.Common.EntityEvents
           - Crucible.Common.ServiceDefaults
+          - Crucible.Common.Testing
           - Crucible.Common.Utilities
       versionNumber:
         description: "A semver version string without a leading v (e.g. 1.0.0)"
@@ -26,7 +27,7 @@ jobs:
       contents: read
     with:
       test-project: test/Crucible.Common.Tests
-      expect-postgres: false
+      expect-postgres: true
 
   # Builds and packs only (auth-mode: trusted). nuget.org rejects a trusted-
   # publishing token issued to a reusable workflow in another repository, so
