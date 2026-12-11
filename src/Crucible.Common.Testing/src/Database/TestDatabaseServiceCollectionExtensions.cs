@@ -3,6 +3,7 @@
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Internal;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -27,8 +28,9 @@ public static class TestDatabaseServiceCollectionExtensions
     /// <para>
     /// Whatever provider or connection string any configuration source holds, the application's own
     /// registration is discarded before anything resolves it, so no request can reach a database the test
-    /// does not own. Its factory and options registrations go too: left in place, a stray resolution would
-    /// reach a pooled context bound to a database no test owns.
+    /// does not own. Its factory, options and pool registrations go too: left in place, a stray resolution
+    /// would reach a pooled context bound to a database no test owns, and a pool left without its options
+    /// fails a host that validates its services when it is built (as a Development host does).
     /// </para>
     /// <para>
     /// A request's context resolves from the request scope, as production's does, so entity events reach
@@ -94,5 +96,10 @@ public static class TestDatabaseServiceCollectionExtensions
         services.RemoveAll<IDbContextFactory<TContext>>();
         services.RemoveAll<DbContextOptions<TContext>>();
         services.RemoveAll<DbContextOptions>();
+        // What AddDbContextPool and AddPooledDbContextFactory register besides; EF marks them internal API.
+#pragma warning disable EF1001
+        services.RemoveAll<IDbContextPool<TContext>>();
+        services.RemoveAll<IScopedDbContextLease<TContext>>();
+#pragma warning restore EF1001
     }
 }

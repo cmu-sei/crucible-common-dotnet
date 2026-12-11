@@ -82,3 +82,19 @@ public class DatabaseHarnessTests(ProbeDatabase database) : ProbeDatabaseTestBas
             PostgresTestDatabase<ProbeDbContext>.Banner("Crucible.Common.Testing.Tests"));
     }
 }
+
+public class DatabaseRegistrationTests
+{
+    [Fact]
+    public void A_pooled_registration_is_replaced_whole_so_a_validating_host_still_builds()
+    {
+        var services = new ServiceCollection();
+        services.AddPooledDbContextFactory<ProbeDbContext>(options => options.UseNpgsql("Host=nowhere.test"));
+        services.AddDbContextPool<ProbeDbContext>(options => options.UseNpgsql("Host=nowhere.test"));
+
+        services.AddTestDatabase<ProbeDbContext>();
+
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        Assert.Null(provider.GetService<IDbContextFactory<ProbeDbContext>>());
+    }
+}
