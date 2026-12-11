@@ -82,6 +82,7 @@ public sealed class ProbeAppFactory(IMessageSink diagnostics) : CrucibleApiFacto
                 options.Schemes.Add("Bearer");
                 options.Issuer = Issuer;
                 options.UserFromBearer = true;
+                options.ClaimHeaders = true;
             });
 
             services.AddHubRecorder(Hub<ProbeHub>());

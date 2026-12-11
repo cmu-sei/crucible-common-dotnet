@@ -29,6 +29,15 @@ public sealed class TestAuthHandlerOptions : AuthenticationSchemeOptions
     /// Crucible API's user ids are Guids, and a typo then fails loudly rather than reaching a 403.
     /// </summary>
     public bool RequireGuidUser { get; set; } = true;
+
+    /// <summary>
+    /// Accept <see cref="TestAuthHandler.ClaimHeader"/> and <see cref="TestAuthHandler.JsonClaimHeader"/>.
+    /// Off by default, and a request carrying either then fails to authenticate: where the application
+    /// derives permissions from the database, a claim a test writes itself would stand in for the rows
+    /// that should grant it. Turn it on for an application that reads a claim only a token carries
+    /// (<c>client_id</c>, the identity provider's roles).
+    /// </summary>
+    public bool ClaimHeaders { get; set; }
 }
 
 /// <summary>
@@ -50,7 +59,8 @@ public sealed class TestAuthHandlerOptions : AuthenticationSchemeOptions
 /// A token carries a <c>sub</c> (<see cref="UserHeader"/>), optionally a <c>name</c> (<see cref="NameHeader"/>)
 /// and an <c>email</c> (<see cref="EmailHeader"/>), and any other claim an identity provider issues and
 /// the application reads (<see cref="ClaimHeader"/>, <see cref="JsonClaimHeader"/>): a <c>client_id</c>
-/// for a service account, or the IdP roles claim. A request with neither a user nor a claim header
+/// for a service account, or the IdP roles claim, where the host turns them on
+/// (<see cref="TestAuthHandlerOptions.ClaimHeaders"/>). A request with neither a user nor a claim header
 /// carries no token, and gets a 401 from an authorized route.
 /// </para>
 /// </remarks>
@@ -103,6 +113,13 @@ public sealed class TestAuthHandler(
         bool hasUser = Request.Headers.TryGetValue(UserHeader, out var user) || TryBearerUser(out user);
         bool hasClaims = Request.Headers.TryGetValue(ClaimHeader, out var extra);
         bool hasJson = Request.Headers.TryGetValue(JsonClaimHeader, out var json);
+
+        if ((hasClaims || hasJson) && !Options.ClaimHeaders)
+        {
+            return Task.FromResult(AuthenticateResult.Fail(
+                $"{ClaimHeader} and {JsonClaimHeader} are off for this host. Turn them on with " +
+                "TestAuthenticationOptions.ClaimHeaders, or seed what the application derives claims from."));
+        }
 
         if (!hasUser && !hasClaims && !hasJson)
         {

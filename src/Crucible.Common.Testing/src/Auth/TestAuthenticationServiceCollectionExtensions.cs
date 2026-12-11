@@ -31,6 +31,9 @@ public sealed class TestAuthenticationOptions
 
     /// <summary>Fail a user header that is not a Guid; see <see cref="TestAuthHandlerOptions.RequireGuidUser"/>.</summary>
     public bool RequireGuidUser { get; set; } = true;
+
+    /// <summary>Accept the claim headers; see <see cref="TestAuthHandlerOptions.ClaimHeaders"/>. Off by default.</summary>
+    public bool ClaimHeaders { get; set; }
 }
 
 /// <summary>Replaces token validation with <see cref="TestAuthHandler"/>.</summary>
@@ -67,6 +70,7 @@ public static class TestAuthenticationServiceCollectionExtensions
             handler.Issuer = options.Issuer;
             handler.UserFromBearer = options.UserFromBearer;
             handler.RequireGuidUser = options.RequireGuidUser;
+            handler.ClaimHeaders = options.ClaimHeaders;
         });
 
         services.PostConfigure<AuthenticationOptions>(authentication =>

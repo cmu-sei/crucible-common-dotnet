@@ -7,6 +7,7 @@ using Crucible.Common.Testing;
 using Crucible.Common.Testing.ProbeApi;
 using Crucible.Common.Testing.Tests.Support;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -111,5 +112,33 @@ public class AuthenticationRegistrationTests
         Assert.Equal(typeof(TestAuthHandler), (await schemes.GetSchemeAsync(TestAuthHandler.SchemeName))!.HandlerType);
         Assert.Equal(TestAuthHandler.SchemeName, (await schemes.GetDefaultAuthenticateSchemeAsync())!.Name);
         Assert.Equal(TestAuthHandler.SchemeName, (await schemes.GetDefaultChallengeSchemeAsync())!.Name);
+    }
+
+    [Theory]
+    [InlineData(TestAuthHandler.ClaimHeader, "client_id=probe-service")]
+    [InlineData(TestAuthHandler.JsonClaimHeader, """realm_access={"roles":["admin"]}""")]
+    public async Task A_claim_header_fails_authentication_unless_the_host_turns_claim_headers_on(string header, string value)
+    {
+        var off = await Authenticate(claimHeaders: false, header, value);
+        var on = await Authenticate(claimHeaders: true, header, value);
+
+        Assert.False(off.Succeeded);
+        Assert.Contains("TestAuthenticationOptions.ClaimHeaders", off.Failure!.Message, StringComparison.Ordinal);
+        Assert.True(on.Succeeded);
+    }
+
+    private static async Task<AuthenticateResult> Authenticate(bool claimHeaders, string header, string value)
+    {
+        var services = new ServiceCollection()
+            .AddLogging()
+            .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        services.AddTestAuthentication(options => options.ClaimHeaders = claimHeaders);
+
+        await using var provider = services.BuildServiceProvider();
+        var context = new DefaultHttpContext { RequestServices = provider };
+        context.Request.Headers[TestAuthHandler.UserHeader] = Guid.NewGuid().ToString();
+        context.Request.Headers[header] = value;
+
+        return await context.AuthenticateAsync(TestAuthHandler.SchemeName);
     }
 }

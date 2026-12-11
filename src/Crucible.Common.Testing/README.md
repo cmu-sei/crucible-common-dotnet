@@ -19,7 +19,7 @@ test project supplies `xunit.v3`; this package depends only on `xunit.v3.extensi
 | `TestSessions` | The tests a host is serving. Each request names its test in the `X-Test-Session` header, which picks the test's database and sends the host's log lines for it to that test's output. A test's teardown waits for its requests (hub disconnects included) before its database is dropped. |
 | `CrucibleApiFactory<TEntryPoint>` | Optional base for the app's factory: `Sessions`, `OutboundHttp`, `Hub<THub>()`, one host built under a lock, `HasStarted`. |
 | `AddTestSessions`, `AddTestDatabase`, `AddTestAuthentication`, `RemoveHostedServices`, `AddHubRecorder`, `AddStubHttpClientFactory`, `AddTestOutputLogging` | The registrations, for `ConfigureTestServices`. |
-| `TestAuthHandler` | Mints the identity a validated token would carry from `X-Test-User`, `X-Test-Name`, `X-Test-Email`, `X-Test-Scope`, `X-Test-Claim` and `X-Test-Json-Claim`, with scopes from `Authorization:AuthorizationScope`. |
+| `TestAuthHandler` | Mints the identity a validated token would carry from `X-Test-User`, `X-Test-Name`, `X-Test-Email`, `X-Test-Scope`, `X-Test-Claim` and `X-Test-Json-Claim` (the last two only with `ClaimHeaders = true`), with scopes from `Authorization:AuthorizationScope`. |
 | `HubRecorder<THub>`, `HubHarness`, `StubHttpMessageHandler`, `StubHttpClientFactory`, `RecordingLogger`, `Waits` | Recorders and stubs for hubs, outbound HTTP and logs. |
 
 ## A factory
