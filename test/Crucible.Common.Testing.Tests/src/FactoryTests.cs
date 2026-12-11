@@ -115,6 +115,28 @@ public class StubHttpMessageHandlerTests
     }
 
     [Fact]
+    public async Task A_request_cancelled_before_it_is_sent_spends_nothing_and_is_not_recorded()
+    {
+        var calls = 0;
+        var handler = new StubHttpMessageHandler()
+            .AnswersOnce("once", HttpStatusCode.ServiceUnavailable)
+            .AnswersWith(_ => new HttpResponseMessage(Interlocked.Increment(ref calls) == 1 ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK));
+        using var invoker = new HttpMessageInvoker(handler);
+        var ct = TestContext.Current.CancellationToken;
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, "http://stub.test/once"), cancelled.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, "http://stub.test/other"), cancelled.Token));
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, "http://stub.test/once"), ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, "http://stub.test/other"), ct)).StatusCode);
+        Assert.Equal(2, handler.Sent.Count);
+    }
+
+    [Fact]
     public void The_client_factory_records_the_names_asked_for_in_order()
     {
         var factory = new StubHttpClientFactory(new StubHttpMessageHandler());

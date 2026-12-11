@@ -253,6 +253,10 @@ public sealed class StubHttpMessageHandler : HttpMessageHandler
         HttpRequestMessage request,
         CancellationToken cancellationToken)
     {
+        // As a real handler does: a request cancelled before it is sent goes nowhere, so it neither spends a
+        // rule marked once nor takes a responder's answer meant for the request after it.
+        cancellationToken.ThrowIfCancellationRequested();
+
         var uri = request.RequestUri?.ToString() ?? string.Empty;
         var captured = await Capture(request, cancellationToken);
 
