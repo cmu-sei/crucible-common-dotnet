@@ -124,6 +124,14 @@ public sealed class HubHarness
         return Assert.IsType<T>(Assert.Single(arguments));
     }
 
+    /// <summary>
+    /// Every single argument sent to <paramref name="method"/>, in order, for a hub that sends a group the
+    /// same message more than once (each join and leave of a presence list). Fails if a send had more or
+    /// fewer than one argument, or one of another type.
+    /// </summary>
+    public static IReadOnlyList<T> AllSent<T>(IClientProxy proxy, string method) =>
+        [.. Sends(proxy, method).Select(arguments => Assert.IsType<T>(Assert.Single(arguments)))];
+
     /// <summary>Asserts <paramref name="proxy"/> was sent no <paramref name="method"/> message.</summary>
     public static void NothingSent(IClientProxy proxy, string method)
     {

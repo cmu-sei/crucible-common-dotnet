@@ -96,6 +96,53 @@ public class StubHttpMessageHandlerTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
+
+    [Fact]
+    public async Task A_responder_answers_what_the_url_table_and_route_rules_leave_and_null_passes_it_on()
+    {
+        var handler = new StubHttpMessageHandler()
+            .Answers("ruled", new { by = "rule" })
+            .AnswersWith(request => request.RequestUri!.Query == "?skip=1" ? null : new HttpResponseMessage(HttpStatusCode.Accepted))
+            .AnswersWith(_ => new HttpResponseMessage(HttpStatusCode.Conflict))
+            .RefusesUnmatched();
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://stub.test/") };
+        var ct = TestContext.Current.CancellationToken;
+
+        Assert.Equal("""{"by":"rule"}""", await client.GetStringAsync("ruled", ct));
+        Assert.Equal(HttpStatusCode.Accepted, (await client.GetAsync("anything", ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.GetAsync("anything?skip=1", ct)).StatusCode);
+        Assert.Equal(3, handler.Sent.Count);
+    }
+
+    [Fact]
+    public void The_client_factory_records_the_names_asked_for_in_order()
+    {
+        var factory = new StubHttpClientFactory(new StubHttpMessageHandler());
+
+        using var first = factory.CreateClient("secure");
+        using var second = factory.CreateClient("insecure");
+
+        Assert.Equal(["secure", "insecure"], factory.Names);
+    }
+}
+
+/// <summary>The hub harness on its own.</summary>
+public class HubHarnessTests
+{
+    [Fact]
+    public async Task Every_send_to_a_group_is_read_back_in_order()
+    {
+        var harness = new HubHarness();
+        var group = harness.Clients.Group("project");
+        var ct = TestContext.Current.CancellationToken;
+
+        await group.SendAsync("Changed", 1, ct);
+        await group.SendAsync("Other", 9, ct);
+        await group.SendAsync("Changed", 2, ct);
+
+        Assert.Equal([1, 2], HubHarness.AllSent<int>(harness.Group("project"), "Changed"));
+        Assert.Empty(HubHarness.AllSent<int>(harness.Group("elsewhere"), "Changed"));
+    }
 }
 
 /// <summary>The hub recorder on its own.</summary>

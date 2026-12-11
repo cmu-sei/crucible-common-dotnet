@@ -66,6 +66,7 @@ public sealed class StubHttpMessageHandler : HttpMessageHandler
 
     private readonly List<SentRequest> _sent = [];
     private readonly List<Rule> _rules = [];
+    private readonly List<Func<HttpRequestMessage, HttpResponseMessage?>> _responders = [];
     private volatile bool _refusesUnmatched;
 
     /// <summary>Every absolute uri that was requested, in order.</summary>
@@ -207,6 +208,28 @@ public sealed class StubHttpMessageHandler : HttpMessageHandler
         AddRule(new Rule(route, HttpStatusCode.OK, body: null, once: false));
 
     /// <summary>
+    /// Answers with whatever <paramref name="respond"/> computes from the request, for an upstream whose
+    /// answer depends on more than its path (the query, the body, how many calls came before). Null passes
+    /// the request on to the next responder. Responders are tried after the url table and the route rules,
+    /// in the order they were added.
+    /// </summary>
+    /// <remarks>
+    /// The request's content has already been read once, buffered, so <paramref name="respond"/> can read it
+    /// again. Like a route rule, a responder belongs on a handler one test owns.
+    /// </remarks>
+    public StubHttpMessageHandler AnswersWith(Func<HttpRequestMessage, HttpResponseMessage?> respond)
+    {
+        ArgumentNullException.ThrowIfNull(respond);
+
+        lock (_routing)
+        {
+            _responders.Add(respond);
+        }
+
+        return this;
+    }
+
+    /// <summary>
     /// Makes a request that neither the url table nor a route rule answers throw instead of answering 404.
     /// Only on a handler one test owns: on the run-wide one it would fail every other test's unarranged
     /// request.
@@ -218,8 +241,8 @@ public sealed class StubHttpMessageHandler : HttpMessageHandler
     }
 
     /// <summary>
-    /// The url table first, then the route rules in the order they were added, then 404 (or a throw, after
-    /// <see cref="RefusesUnmatched"/>).
+    /// The url table first, then the route rules in the order they were added, then the responders, then
+    /// 404 (or a throw, after <see cref="RefusesUnmatched"/>).
     /// </summary>
     protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
@@ -259,6 +282,22 @@ public sealed class StubHttpMessageHandler : HttpMessageHandler
 
         if (rule is null)
         {
+            Func<HttpRequestMessage, HttpResponseMessage?>[] responders;
+
+            lock (_routing)
+            {
+                responders = [.. _responders];
+            }
+
+            foreach (var respond in responders)
+            {
+                if (respond(request) is { } answered)
+                {
+                    answered.RequestMessage ??= request;
+                    return answered;
+                }
+            }
+
             if (_refusesUnmatched)
             {
                 throw new InvalidOperationException(
@@ -321,6 +360,11 @@ public sealed class StubHttpMessageHandler : HttpMessageHandler
         lock (_routing)
         {
             arranged.AddRange(_rules.Select(x => x.Pattern));
+
+            if (_responders.Count > 0)
+            {
+                arranged.Add($"{_responders.Count} responder(s)");
+            }
         }
 
         return arranged.Count == 0 ? "nothing" : string.Join(", ", arranged);
@@ -477,12 +521,22 @@ public sealed class StubHttpClientFactory(
     HttpMessageHandler handler,
     IReadOnlyDictionary<string, Uri>? baseAddresses = null) : IHttpClientFactory
 {
+    private readonly ConcurrentQueue<string> _names = [];
+
+    /// <summary>
+    /// The client names asked for, in order, for code that picks a named client by configuration (an
+    /// insecure-TLS client, say) and a test that checks it picked the right one. A snapshot.
+    /// </summary>
+    public IReadOnlyList<string> Names => [.. _names];
+
     /// <remarks>
     /// A client per call, and the handler outlives it: a caller that wraps its client in <c>using</c>
     /// would otherwise dispose the run's only handler and every later test would fetch nothing.
     /// </remarks>
     public HttpClient CreateClient(string name)
     {
+        _names.Enqueue(name);
+
         var client = new HttpClient(handler, disposeHandler: false);
 
         if (name is not null && baseAddresses is not null && baseAddresses.TryGetValue(name, out var baseAddress))
