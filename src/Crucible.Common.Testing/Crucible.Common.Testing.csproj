@@ -21,9 +21,11 @@
 
   <ItemGroup>
     <!-- xunit's guidance for a library used by test projects: the extensibility core and the
-         assertions, never the xunit.v3 meta-package, which makes a project a test project. -->
-    <PackageReference Include="xunit.v3.extensibility.core" Version="4.0.4" />
-    <PackageReference Include="xunit.v3.assert" Version="4.0.4" />
+         assertions, never the xunit.v3 meta-package, which makes a project a test project. Floors, as
+         the database libraries below are: xunit.v3 pins these to its own exact version, so a higher
+         floor than a test project's xunit.v3 fails its restore. -->
+    <PackageReference Include="xunit.v3.extensibility.core" Version="4.0.0" />
+    <PackageReference Include="xunit.v3.assert" Version="4.0.0" />
     <!-- WebApplicationFactory, for hosting any ASP.NET Core app in process (not only MVC). Its build
          targets copy the app's deps.json and write the content-root manifest the factory reads; it
          ships them as buildTransitive, and PrivateAssets="none" lets them flow through this package, so
@@ -36,7 +38,8 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.0" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.0" />
     <PackageReference Include="Testcontainers.PostgreSql" Version="4.17.0" />
-    <PackageReference Include="NSubstitute" Version="6.2.0" />
+    <!-- A floor too: a higher one is a downgrade error (NU1605) in a test project that pins its own. -->
+    <PackageReference Include="NSubstitute" Version="6.0.0" />
   </ItemGroup>
 
   <!--README config-->

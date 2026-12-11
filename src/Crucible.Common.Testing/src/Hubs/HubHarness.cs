@@ -48,9 +48,9 @@ public sealed class HubHarness
             [new Claim("sub", UserId.ToString()), new Claim("name", "Test User")], "Test"));
 
         Clients.Caller.Returns(Caller);
-        Clients.Group(Arg.Any<string>()).Returns(call => Group(call.Arg<string>()));
+        Clients.Group(Arg.Any<string>()).Returns(call => Group(call.Arg<string>()!));
         Clients.Groups(Arg.Any<IReadOnlyList<string>>())
-            .Returns(call => new FanOutProxy([.. call.Arg<IReadOnlyList<string>>().Select(Group)]));
+            .Returns(call => new FanOutProxy([.. call.Arg<IReadOnlyList<string>>()!.Select(Group)]));
 
         Context.ConnectionId.Returns(connectionId);
         Context.Items.Returns(Items);
