@@ -30,8 +30,11 @@
          a test project needs no reference of its own. -->
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.16" PrivateAssets="none" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.16" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.16" />
-    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
+    <!-- The database libraries the application itself ships, so these are floors, not pins: the lowest
+         10.0 releases, which leave the application's own versions in force in its tests. A higher floor
+         would move a test project onto a release the deployed API does not run. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.0" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.0" />
     <PackageReference Include="Testcontainers.PostgreSql" Version="4.17.0" />
     <PackageReference Include="NSubstitute" Version="6.2.0" />
   </ItemGroup>
