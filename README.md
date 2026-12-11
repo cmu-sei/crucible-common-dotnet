@@ -22,6 +22,12 @@ Entity event infrastructure for Entity Framework Core. Automatically generates e
 
 Default service configuration for Crucible API apps.
 
+### Crucible.Common.Testing
+
+![NuGet Version](https://img.shields.io/nuget/v/Crucible.Common.Testing)
+
+The integration-test harness shared by the Crucible APIs' test projects: a PostgreSQL database per test, request routing and per-test host logs by test session, a test authentication handler, and recorders for hubs and outbound HTTP.
+
 ### Crucible.Common.Utilities
 
 ![NuGet Version](https://img.shields.io/nuget/v/Crucible.Common.Utilities)
@@ -48,7 +54,9 @@ dotnet test test/Crucible.Common.Tests --filter-class "*.SlugServiceTests"
 dotnet run --project test/Crucible.Common.Tests -- --xunit-diagnostics on    # with xUnit's diagnostic messages
 ```
 
-The suite runs on Microsoft.Testing.Platform (`"test": { "runner": "Microsoft.Testing.Platform" }` in `global.json`, which pins no SDK), which xunit.v3 4 requires on the .NET 10 SDK, so test options are xUnit's own (`--filter-class`, `--filter-method`, `--xunit-diagnostics`; see `dotnet test test/Crucible.Common.Tests --help`) rather than VSTest's `--filter`. Docker must be running: the EntityEvents PostgreSQL tests start their own container through Testcontainers.
+The suite runs on Microsoft.Testing.Platform (`"test": { "runner": "Microsoft.Testing.Platform" }` in `global.json`, which also pins the SDK that CI installs), which xunit.v3 4 requires on the .NET 10 SDK, so test options are xUnit's own (`--filter-class`, `--filter-method`, `--xunit-diagnostics`; see `dotnet test test/Crucible.Common.Tests --help`) rather than VSTest's `--filter`. Docker must be running: the EntityEvents PostgreSQL tests start their own container through Testcontainers.
+
+Crucible.Common.Testing's own tests are a project of their own, `test/Crucible.Common.Testing.Tests`, run the same way (`dotnet test test/Crucible.Common.Testing.Tests`); they host a small API, `test/Crucible.Common.Testing.ProbeApi`, on PostgreSQL containers.
 
 Coverage is opt-in through `coverlet.MTP`:
 

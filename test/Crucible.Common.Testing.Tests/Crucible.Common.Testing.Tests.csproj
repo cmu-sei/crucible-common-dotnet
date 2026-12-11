@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Crucible.Common.Testing.Tests</RootNamespace>
+    <TargetFramework>net10.0</TargetFramework>
+    <!-- Builds the test project as a Microsoft.Testing.Platform app, which xunit.v3 4 requires on the
+         .NET 10 SDK; global.json selects the same runner for `dotnet test`. -->
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+    <PackageReference Include="coverlet.MTP" Version="10.1.0" />
+    <!-- Only for a context that ignores the PostgreSQL configuration it is given, which startup refuses. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The harness as a test project consumes it: WebApplicationFactory, EF Core, Npgsql and
+         Testcontainers all come through it. -->
+    <ProjectReference Include="..\..\src\Crucible.Common.Testing\Crucible.Common.Testing.csproj" />
+    <ProjectReference Include="..\Crucible.Common.Testing.ProbeApi\Crucible.Common.Testing.ProbeApi.csproj" />
+  </ItemGroup>
+</Project>

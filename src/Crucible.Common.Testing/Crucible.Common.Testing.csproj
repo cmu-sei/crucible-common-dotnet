@@ -1,0 +1,62 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Crucible.Common.Testing</RootNamespace>
+    <!-- A library used by test projects, not one itself: no test runner, no entry point. -->
+    <IsTestProject>false</IsTestProject>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>The integration-test harness shared by the Crucible APIs: per-test PostgreSQL databases, request routing by test session, per-test host logs, a test authentication handler, and recorders for hubs and outbound HTTP.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Crucible.Common.Testing.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- xunit's guidance for a library used by test projects: the extensibility core and the
+         assertions, never the xunit.v3 meta-package, which makes a project a test project. Floors, as
+         the database libraries below are: xunit.v3 pins these to its own exact version, so a higher
+         floor than a test project's xunit.v3 fails its restore. -->
+    <PackageReference Include="xunit.v3.extensibility.core" Version="4.0.0" />
+    <PackageReference Include="xunit.v3.assert" Version="4.0.0" />
+    <!-- WebApplicationFactory, for hosting any ASP.NET Core app in process (not only MVC). Its build
+         targets copy the app's deps.json and write the content-root manifest the factory reads; it
+         ships them as buildTransitive, and PrivateAssets="none" lets them flow through this package, so
+         a test project needs no reference of its own. -->
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.16" PrivateAssets="none" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.16" />
+    <!-- The database libraries the application itself ships, so these are floors, not pins: the lowest
+         10.0 releases, which leave the application's own versions in force in its tests. A higher floor
+         would move a test project onto a release the deployed API does not run. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.0" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.0" />
+    <PackageReference Include="Testcontainers.PostgreSql" Version="4.17.0" />
+    <!-- A floor too: a higher one is a downgrade error (NU1605) in a test project that pins its own. -->
+    <PackageReference Include="NSubstitute" Version="6.0.0" />
+  </ItemGroup>
+
+  <!--README config-->
+  <PropertyGroup>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <!--LICENSE config-->
+  <PropertyGroup>
+    <PackageLicenseFile>LICENSE.md</PackageLicenseFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+      <None Include="../../LICENSE.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>
