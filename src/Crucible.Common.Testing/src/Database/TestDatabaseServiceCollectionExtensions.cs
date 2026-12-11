@@ -38,6 +38,10 @@ public static class TestDatabaseServiceCollectionExtensions
     /// own services instead, so the startup seed's entity events never reach the application's handlers or
     /// a test's recordings.
     /// </para>
+    /// <para>
+    /// Every request gets a new context, never a pooled one, so state the application's context carries
+    /// from one lease to the next is not tested here; the README says where to test it.
+    /// </para>
     /// </remarks>
     public static IServiceCollection AddTestDatabase<TContext>(
         this IServiceCollection services,

@@ -52,6 +52,18 @@ Register it and the database fixture as xunit assembly fixtures. The `IMessageSi
 factory is where host log lines that no test owns go (startup, background work); run with
 `--xunit-diagnostics on` to see them. Each test's own host log lines are in its output.
 
+## What the database registration does not test
+
+`AddTestDatabase` replaces the application's context registration, pooled or not, with a new context
+per request over the test's own database. API tests therefore never reuse a pooled instance, and never
+run the application's own lease code (`AddEventPublishingDbContextFactory`'s, for example). EF Core
+resets its own state when a context returns to the pool, but not fields the context adds, so state
+left on a pooled context passes every API test. Test that where the field lives: build the real
+pooled registration, resolve the context in one DI scope, dispose the scope, resolve it in a second,
+and assert it is the same instance (`ContextId.Lease` 2) with the field reset. Use DI scopes rather
+than two HTTP requests: TestServer completes a response before the request scope, and so the lease,
+is disposed.
+
 ## Tests of the harness
 
 `test/Crucible.Common.Testing.Tests` in this repository, against the small API in
