@@ -115,8 +115,10 @@ public class StubHttpMessageHandlerTests
     }
 
     [Fact]
-    public async Task Responders_answer_one_request_at_a_time()
+    public async Task A_second_request_waits_for_the_responder_the_first_is_in()
     {
+        using var inside = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
         var running = 0;
         var overlapped = false;
         var handler = new StubHttpMessageHandler().AnswersWith(_ =>
@@ -126,7 +128,8 @@ public class StubHttpMessageHandlerTests
                 overlapped = true;
             }
 
-            Thread.Sleep(5);   // widens the window two unlocked calls would share
+            inside.Set();
+            release.Wait(TimeSpan.FromSeconds(5));
             Interlocked.Decrement(ref running);
 
             return new HttpResponseMessage(HttpStatusCode.OK);
@@ -134,13 +137,26 @@ public class StubHttpMessageHandlerTests
         using var client = new HttpClient(handler) { BaseAddress = new Uri("http://stub.test/") };
         var ct = TestContext.Current.CancellationToken;
 
-        await Task.WhenAll(Enumerable.Range(0, 16).Select(_ => Task.Run(() => client.GetAsync("any", ct), ct)));
+        var first = Task.Run(() => client.GetAsync("first", ct), ct);
+        inside.Wait(ct);
+        var second = Task.Run(() => client.GetAsync("second", ct), ct);
 
+        try
+        {
+            // Queued behind the first, or, were there no turn-taking, inside the responder alongside it.
+            await Waits.Until(() => Task.FromResult(handler.WaitingForResponder == 1 || overlapped), "the second request to arrive", ct);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await Task.WhenAll(first, second);
         Assert.False(overlapped);
     }
 
     [Fact]
-    public async Task A_request_cancelled_while_another_is_answered_never_reaches_a_responder()
+    public async Task A_request_cancelled_while_it_waits_for_a_responder_never_reaches_one()
     {
         using var inside = new ManualResetEventSlim();
         using var release = new ManualResetEventSlim();
@@ -150,7 +166,7 @@ public class StubHttpMessageHandlerTests
             if (Interlocked.Increment(ref calls) == 1)
             {
                 inside.Set();
-                release.Wait();
+                release.Wait(TimeSpan.FromSeconds(5));
             }
 
             return new HttpResponseMessage(HttpStatusCode.OK);
@@ -165,7 +181,11 @@ public class StubHttpMessageHandlerTests
         {
             using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
             var second = Task.Run(() => client.GetAsync("second", cancel.Token), ct);
+
+            // Cancelled once it is waiting, not before it gets there.
+            await Waits.Until(() => Task.FromResult(handler.WaitingForResponder == 1), "the second request to queue", ct);
             await cancel.CancelAsync();
+            release.Set();
 
             // Bounded, so a wait that ignores the token fails with a timeout rather than hanging the run.
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second.WaitAsync(TimeSpan.FromSeconds(5), ct));

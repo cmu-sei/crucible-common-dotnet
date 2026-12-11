@@ -66,6 +66,7 @@ public sealed class StubHttpMessageHandler : HttpMessageHandler
     private readonly Lock _recording = new();
     private readonly Lock _routing = new();
     private readonly SemaphoreSlim _responding = new(1, 1);
+    private int _waitingForResponder;
 
     private readonly List<SentRequest> _sent = [];
     private readonly List<Rule> _rules = [];
@@ -104,6 +105,9 @@ public sealed class StubHttpMessageHandler : HttpMessageHandler
             }
         }
     }
+
+    /// <summary>Requests waiting for their turn at the responders, for the harness's own tests.</summary>
+    internal int WaitingForResponder => Volatile.Read(ref _waitingForResponder);
 
     /// <summary>The path of each request as a route rule spells it, in order. Also a snapshot.</summary>
     public IReadOnlyList<string> Paths => [.. Sent.Select(x => x.Path)];
@@ -296,34 +300,12 @@ public sealed class StubHttpMessageHandler : HttpMessageHandler
                 responders = [.. _responders];
             }
 
-            // One request at a time: a responder that counts calls is written as if it were alone. Waited for
-            // with the request's token, so a request cancelled while another is answered never runs one.
-            await _responding.WaitAsync(cancellationToken);
-
-            try
+            if (responders.Length > 0)
             {
-                foreach (var respond in responders)
-                {
-                    if (respond(request) is { } answered)
-                    {
-                        answered.RequestMessage ??= request;
-                        return answered;
-                    }
-                }
-            }
-            finally
-            {
-                _responding.Release();
+                return await AskResponders(request, responders, cancellationToken) ?? Unmatched(request, uri);
             }
 
-            if (_refusesUnmatched)
-            {
-                throw new InvalidOperationException(
-                    $"StubHttpMessageHandler was asked for {request.Method} {uri}, which nothing arranged. " +
-                    $"Arranged: {Arranged()}.");
-            }
-
-            return new HttpResponseMessage(HttpStatusCode.NotFound);
+            return Unmatched(request, uri);
         }
 
         if (rule.Until is not null)
@@ -344,6 +326,62 @@ public sealed class StubHttpMessageHandler : HttpMessageHandler
             Content = new StringContent(body, Encoding.UTF8, "application/json"),
             RequestMessage = request
         };
+    }
+
+    /// <summary>
+    /// The responders' answer, or null when every one passed. One request at a time, so a responder that
+    /// counts calls is written as if it were alone.
+    /// </summary>
+    private async Task<HttpResponseMessage?> AskResponders(
+        HttpRequestMessage request,
+        Func<HttpRequestMessage, HttpResponseMessage?>[] responders,
+        CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref _waitingForResponder);
+
+        try
+        {
+            await _responding.WaitAsync(cancellationToken);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _waitingForResponder);
+        }
+
+        try
+        {
+            // Again once the turn is ours: SemaphoreSlim can hand the permit to a waiter whose token was
+            // cancelled a moment before, and a cancelled request must not be answered.
+            cancellationToken.ThrowIfCancellationRequested();
+
+            foreach (var respond in responders)
+            {
+                if (respond(request) is { } answered)
+                {
+                    answered.RequestMessage ??= request;
+                    return answered;
+                }
+            }
+
+            return null;
+        }
+        finally
+        {
+            _responding.Release();
+        }
+    }
+
+    /// <summary>404, or a throw after <see cref="RefusesUnmatched"/>.</summary>
+    private HttpResponseMessage Unmatched(HttpRequestMessage request, string uri)
+    {
+        if (_refusesUnmatched)
+        {
+            throw new InvalidOperationException(
+                $"StubHttpMessageHandler was asked for {request.Method} {uri}, which nothing arranged. " +
+                $"Arranged: {Arranged()}.");
+        }
+
+        return new HttpResponseMessage(HttpStatusCode.NotFound);
     }
 
     private StubHttpMessageHandler AddRule(string route, HttpStatusCode status, string body, bool once) =>
