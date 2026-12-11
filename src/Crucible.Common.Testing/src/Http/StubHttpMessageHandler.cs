@@ -42,8 +42,9 @@ namespace Crucible.Common.Testing;
 /// order they were added, after the url table, and a rule marked once answers one request and then steps
 /// aside, which is how a test arranges a sequence. <see cref="AnswersWith"/> responders come last and
 /// compute an answer from the whole request. A rule answers every request whose path matches, and a
-/// responder every request it doesn't pass on, so both belong on a handler one test owns (a <c>new StubHttpMessageHandler()</c> handed to the code under
-/// test, an <c>ApiTestHost</c>, a per-class factory), never on the run-wide one.
+/// responder every request it doesn't pass on, so both belong on a handler one test owns (a
+/// <c>new StubHttpMessageHandler()</c> handed to the code under test, an <c>ApiTestHost</c>, a per-class
+/// factory), never on the run-wide one.
 /// </para>
 /// <para>
 /// A request nothing arranged answers 404, so a run-wide table lists only what tests care about. A handler
@@ -64,7 +65,7 @@ public sealed class StubHttpMessageHandler : HttpMessageHandler
     private readonly ConcurrentDictionary<string, Exception> _failures = [];
     private readonly Lock _recording = new();
     private readonly Lock _routing = new();
-    private readonly Lock _responding = new();
+    private readonly SemaphoreSlim _responding = new(1, 1);
 
     private readonly List<SentRequest> _sent = [];
     private readonly List<Rule> _rules = [];
@@ -217,8 +218,10 @@ public sealed class StubHttpMessageHandler : HttpMessageHandler
     /// </summary>
     /// <remarks>
     /// The request's content has already been read once, buffered, so <paramref name="respond"/> can read it
-    /// again. Responders run one request at a time, so one that counts calls needs no locking of its own,
-    /// and must not block. Like a route rule, a responder belongs on a handler one test owns.
+    /// again. Responders run one request at a time, so one that counts calls needs no locking of its own.
+    /// No responder may block: while one runs, every other request waiting on a responder waits too (a
+    /// request cancelled while it waits is cancelled, not answered). Like a route rule, a responder belongs
+    /// on a handler one test owns.
     /// </remarks>
     public StubHttpMessageHandler AnswersWith(Func<HttpRequestMessage, HttpResponseMessage?> respond)
     {
@@ -293,8 +296,11 @@ public sealed class StubHttpMessageHandler : HttpMessageHandler
                 responders = [.. _responders];
             }
 
-            // One request at a time: a responder that counts calls is written as if it were alone.
-            lock (_responding)
+            // One request at a time: a responder that counts calls is written as if it were alone. Waited for
+            // with the request's token, so a request cancelled while another is answered never runs one.
+            await _responding.WaitAsync(cancellationToken);
+
+            try
             {
                 foreach (var respond in responders)
                 {
@@ -304,6 +310,10 @@ public sealed class StubHttpMessageHandler : HttpMessageHandler
                         return answered;
                     }
                 }
+            }
+            finally
+            {
+                _responding.Release();
             }
 
             if (_refusesUnmatched)

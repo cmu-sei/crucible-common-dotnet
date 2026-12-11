@@ -9,8 +9,8 @@ which write the entry point's content-root manifest, so the test project needs n
 test project supplies `xunit.v3`; this package depends only on `xunit.v3.extensibility.core` and
 `xunit.v3.assert`.
 
-Its EF Core, Npgsql, xunit and NSubstitute dependencies are the lowest 10.0, 4.0 and 6.0 releases, so the
-test project runs the versions the application and the test project already pin. One case needs a
+Its dependencies on EF Core and Npgsql (10.0), xunit (4.0) and NSubstitute (6.0) are the lowest releases of
+each, so the test project runs the versions the application and the test project already pin. One case needs a
 reference of its own: an application whose EF Core Relational version comes only from a reference with
 `PrivateAssets="all"` (`Microsoft.EntityFrameworkCore.Design`). That version doesn't reach the test project,
 which then resolves a lower one, and the build warns with MSB3277. Reference

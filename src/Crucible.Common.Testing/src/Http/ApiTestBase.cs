@@ -128,8 +128,9 @@ public abstract class ApiTestBase<TContext>(ITestDatabaseSessionSource<TContext>
     /// client, such as a JSON protocol that reads enums as strings.
     /// </summary>
     /// <remarks>
-    /// Don't call <c>WithUrl</c> in <paramref name="configure"/>: it replaces the harness's own, and with
-    /// it the session header and the WebSockets-only transport.
+    /// A <c>WithUrl</c> call in <paramref name="configure"/> changes the endpoint and whatever connection
+    /// options it sets. Leave <c>Transports</c>, <c>SkipNegotiation</c> and <c>WebSocketFactory</c> alone:
+    /// they carry the session header and keep the connection on WebSockets.
     /// </remarks>
     protected HubConnection HubConnectionFor(
         string path,

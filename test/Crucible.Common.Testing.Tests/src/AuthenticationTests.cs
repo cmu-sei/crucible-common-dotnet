@@ -124,6 +124,7 @@ public class AuthenticationRegistrationTests
         var on = await Authenticate(claimHeaders: true, header, value);
 
         Assert.False(byDefault.Succeeded);
+        Assert.Contains("TestAuthenticationOptions.ClaimHeaders", byDefault.Failure!.Message, StringComparison.Ordinal);
         Assert.False(off.Succeeded);
         Assert.Contains("TestAuthenticationOptions.ClaimHeaders", off.Failure!.Message, StringComparison.Ordinal);
         Assert.True(on.Succeeded);
