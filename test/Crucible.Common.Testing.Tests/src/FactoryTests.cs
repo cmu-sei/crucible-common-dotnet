@@ -129,7 +129,7 @@ public class StubHttpMessageHandlerTests
             }
 
             inside.Set();
-            release.Wait(TimeSpan.FromSeconds(5));
+            release.Wait(TestContext.Current.CancellationToken);   // until the test lets go, however long it takes
             Interlocked.Decrement(ref running);
 
             return new HttpResponseMessage(HttpStatusCode.OK);
@@ -166,7 +166,7 @@ public class StubHttpMessageHandlerTests
             if (Interlocked.Increment(ref calls) == 1)
             {
                 inside.Set();
-                release.Wait(TimeSpan.FromSeconds(5));
+                release.Wait(TestContext.Current.CancellationToken);
             }
 
             return new HttpResponseMessage(HttpStatusCode.OK);
@@ -185,9 +185,9 @@ public class StubHttpMessageHandlerTests
             // Cancelled once it is waiting, not before it gets there.
             await Waits.Until(() => Task.FromResult(handler.WaitingForResponder == 1), "the second request to queue", ct);
             await cancel.CancelAsync();
-            release.Set();
 
-            // Bounded, so a wait that ignores the token fails with a timeout rather than hanging the run.
+            // While the first still holds the turn, so only the wait itself can end this one. Bounded, so a
+            // wait that ignores the token fails with a timeout rather than hanging the run.
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second.WaitAsync(TimeSpan.FromSeconds(5), ct));
         }
         finally
