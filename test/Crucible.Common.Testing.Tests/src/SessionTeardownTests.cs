@@ -94,12 +94,12 @@ public class SessionTeardownTests(ProbeDatabase database, ProbeAppFactory factor
     [Fact]
     public async Task A_configured_hub_connection_gets_the_configuration_and_is_counted_like_any_other()
     {
-        IHubConnectionBuilder? configured = null;
+        var timeout = TimeSpan.FromSeconds(97);
 
-        var hub = HubConnectionFor("/hub", builder => configured = builder);
+        var hub = HubConnectionFor("/hub", builder => builder.WithServerTimeout(timeout));
         await hub.StartAsync(Ct);
 
-        Assert.NotNull(configured);
+        Assert.Equal(timeout, hub.ServerTimeout);
         Assert.Equal(1, Factory.Sessions.Running(Guid.Parse(SessionId)));
     }
 

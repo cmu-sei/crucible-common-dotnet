@@ -119,20 +119,30 @@ public class AuthenticationRegistrationTests
     [InlineData(TestAuthHandler.JsonClaimHeader, """realm_access={"roles":["admin"]}""")]
     public async Task A_claim_header_fails_authentication_unless_the_host_turns_claim_headers_on(string header, string value)
     {
+        var byDefault = await Authenticate(claimHeaders: null, header, value);
         var off = await Authenticate(claimHeaders: false, header, value);
         var on = await Authenticate(claimHeaders: true, header, value);
 
+        Assert.False(byDefault.Succeeded);
         Assert.False(off.Succeeded);
         Assert.Contains("TestAuthenticationOptions.ClaimHeaders", off.Failure!.Message, StringComparison.Ordinal);
         Assert.True(on.Succeeded);
     }
 
-    private static async Task<AuthenticateResult> Authenticate(bool claimHeaders, string header, string value)
+    /// <param name="claimHeaders">Null registers with no options at all, as a host that never mentions them.</param>
+    private static async Task<AuthenticateResult> Authenticate(bool? claimHeaders, string header, string value)
     {
         var services = new ServiceCollection()
             .AddLogging()
             .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
-        services.AddTestAuthentication(options => options.ClaimHeaders = claimHeaders);
+        if (claimHeaders is { } on)
+        {
+            services.AddTestAuthentication(options => options.ClaimHeaders = on);
+        }
+        else
+        {
+            services.AddTestAuthentication();
+        }
 
         await using var provider = services.BuildServiceProvider();
         var context = new DefaultHttpContext { RequestServices = provider };

@@ -33,15 +33,16 @@ namespace Crucible.Common.Testing;
 /// than merely stale.
 /// </para>
 /// <para>
-/// Two ways to arrange an answer. <see cref="Respond"/>, <see cref="RespondJson"/>,
+/// Three ways to arrange an answer. <see cref="Respond"/>, <see cref="RespondJson"/>,
 /// <see cref="RespondWithStatus"/> and <see cref="RespondByThrowing"/> answer one absolute url exactly,
 /// query included: what a test arranges on the run-wide <c>OutboundHttp</c>, with a url no other test
 /// uses. The route rules (<c>Answers</c>, <c>AnswersJson</c>, <c>AnswersOnce</c>, <c>Throws</c>) match the
 /// request's path without host or query (<c>api/views/42/teams</c>), optionally scoped to one method
 /// (<c>"GET api/views/*/teams"</c>), where <c>*</c> stands for any run of characters. They are tried in the
 /// order they were added, after the url table, and a rule marked once answers one request and then steps
-/// aside, which is how a test arranges a sequence. A rule answers every request whose path matches, so
-/// rules belong on a handler one test owns (a <c>new StubHttpMessageHandler()</c> handed to the code under
+/// aside, which is how a test arranges a sequence. <see cref="AnswersWith"/> responders come last and
+/// compute an answer from the whole request. A rule answers every request whose path matches, and a
+/// responder every request it doesn't pass on, so both belong on a handler one test owns (a <c>new StubHttpMessageHandler()</c> handed to the code under
 /// test, an <c>ApiTestHost</c>, a per-class factory), never on the run-wide one.
 /// </para>
 /// <para>
@@ -63,6 +64,7 @@ public sealed class StubHttpMessageHandler : HttpMessageHandler
     private readonly ConcurrentDictionary<string, Exception> _failures = [];
     private readonly Lock _recording = new();
     private readonly Lock _routing = new();
+    private readonly Lock _responding = new();
 
     private readonly List<SentRequest> _sent = [];
     private readonly List<Rule> _rules = [];
@@ -215,7 +217,8 @@ public sealed class StubHttpMessageHandler : HttpMessageHandler
     /// </summary>
     /// <remarks>
     /// The request's content has already been read once, buffered, so <paramref name="respond"/> can read it
-    /// again. Like a route rule, a responder belongs on a handler one test owns.
+    /// again. Responders run one request at a time, so one that counts calls needs no locking of its own,
+    /// and must not block. Like a route rule, a responder belongs on a handler one test owns.
     /// </remarks>
     public StubHttpMessageHandler AnswersWith(Func<HttpRequestMessage, HttpResponseMessage?> respond)
     {
@@ -230,7 +233,8 @@ public sealed class StubHttpMessageHandler : HttpMessageHandler
     }
 
     /// <summary>
-    /// Makes a request that neither the url table nor a route rule answers throw instead of answering 404.
+    /// Makes a request that neither the url table, a route rule nor a responder answers throw instead of
+    /// answering 404.
     /// Only on a handler one test owns: on the run-wide one it would fail every other test's unarranged
     /// request.
     /// </summary>
@@ -289,12 +293,16 @@ public sealed class StubHttpMessageHandler : HttpMessageHandler
                 responders = [.. _responders];
             }
 
-            foreach (var respond in responders)
+            // One request at a time: a responder that counts calls is written as if it were alone.
+            lock (_responding)
             {
-                if (respond(request) is { } answered)
+                foreach (var respond in responders)
                 {
-                    answered.RequestMessage ??= request;
-                    return answered;
+                    if (respond(request) is { } answered)
+                    {
+                        answered.RequestMessage ??= request;
+                        return answered;
+                    }
                 }
             }
 
@@ -527,6 +535,10 @@ public sealed class StubHttpClientFactory(
     /// The client names asked for, in order, for code that picks a named client by configuration (an
     /// insecure-TLS client, say) and a test that checks it picked the right one. A snapshot.
     /// </summary>
+    /// <remarks>
+    /// Every call since the factory was made, from every caller. Read it on a factory one test owns; the
+    /// host's (<c>AddStubHttpClientFactory</c>) serves every test on that host, so its names are theirs too.
+    /// </remarks>
     public IReadOnlyList<string> Names => [.. _names];
 
     /// <remarks>

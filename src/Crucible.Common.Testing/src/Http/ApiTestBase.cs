@@ -127,6 +127,10 @@ public abstract class ApiTestBase<TContext>(ITestDatabaseSessionSource<TContext>
     /// applied to the builder before the connection is built: for what the application's hubs need of a
     /// client, such as a JSON protocol that reads enums as strings.
     /// </summary>
+    /// <remarks>
+    /// Don't call <c>WithUrl</c> in <paramref name="configure"/>: it replaces the harness's own, and with
+    /// it the session header and the WebSockets-only transport.
+    /// </remarks>
     protected HubConnection HubConnectionFor(
         string path,
         Action<IHubConnectionBuilder> configure,
