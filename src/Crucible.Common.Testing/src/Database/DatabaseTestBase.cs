@@ -70,7 +70,7 @@ public abstract class DatabaseTestBase<TContext>(ITestDatabaseSessionSource<TCon
 
     /// <summary>
     /// Polls until <paramref name="condition"/> holds, or fails the test naming <paramref name="what"/>.
-    /// A last resort; see <see cref="Waits.Until"/>.
+    /// A last resort; see <see cref="Waits.Until(Func{Task{bool}}, string, CancellationToken)"/>.
     /// </summary>
     protected static Task WaitUntil(Func<Task<bool>> condition, string what) => Waits.Until(condition, what, Ct);
 

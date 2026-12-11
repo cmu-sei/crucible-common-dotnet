@@ -185,3 +185,26 @@ public class HubRecorderTests
         Assert.Empty(recorder.Calls);
     }
 }
+
+/// <summary>The polling wait on its own.</summary>
+public class WaitsTests
+{
+    [Fact]
+    public async Task A_condition_that_never_holds_fails_the_test_naming_what_it_waited_for()
+    {
+        var failure = await Assert.ThrowsAsync<Xunit.Sdk.FailException>(() => Waits.Until(
+            () => Task.FromResult(false), "the requests to finish", TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken));
+
+        Assert.Equal("Timed out after 0.1s waiting for the requests to finish.", failure.Message);
+    }
+
+    [Fact]
+    public async Task A_condition_that_comes_to_hold_ends_the_wait()
+    {
+        var polls = 0;
+
+        await Waits.Until(() => Task.FromResult(++polls == 3), "the third poll", TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        Assert.Equal(3, polls);
+    }
+}

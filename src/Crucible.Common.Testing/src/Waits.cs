@@ -27,7 +27,14 @@ public static class Waits
     /// constructor and completes nowhere a test can await; prefer a signal, or an effect that queues
     /// behind a later observable one, wherever one exists.
     /// </summary>
-    public static async Task Until(Func<Task<bool>> condition, string what, CancellationToken ct)
+    public static Task Until(Func<Task<bool>> condition, string what, CancellationToken ct) =>
+        Until(condition, what, Budget, ct);
+
+    /// <summary>
+    /// As <see cref="Until(Func{Task{bool}}, string, CancellationToken)"/> with a budget of its own, so the
+    /// harness's tests can run one out without spending <see cref="Budget"/>.
+    /// </summary>
+    internal static async Task Until(Func<Task<bool>> condition, string what, TimeSpan budget, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(condition);
 
@@ -35,9 +42,9 @@ public static class Waits
 
         while (!await condition())
         {
-            if (elapsed.Elapsed >= Budget)
+            if (elapsed.Elapsed >= budget)
             {
-                Assert.Fail($"Timed out after {Budget.TotalSeconds:0.#}s waiting for {what}.");
+                Assert.Fail($"Timed out after {budget.TotalSeconds:0.#}s waiting for {what}.");
             }
 
             await Task.Delay(TimeSpan.FromMilliseconds(10), ct);
