@@ -119,13 +119,25 @@ public abstract class ApiTestBase<TContext>(ITestDatabaseSessionSource<TContext>
     /// no session header can pick the test's database, and a negotiate request would spend a one-time
     /// ticket before the socket is opened.
     /// </remarks>
-    protected HubConnection HubConnectionFor(string path, params (string Name, string Value)[] headers)
+    protected HubConnection HubConnectionFor(string path, params (string Name, string Value)[] headers) =>
+        HubConnectionFor(path, configure: _ => { }, headers);
+
+    /// <summary>
+    /// As <see cref="HubConnectionFor(string, ValueTuple{string, string}[])"/>, with <paramref name="configure"/>
+    /// applied to the builder before the connection is built: for what the application's hubs need of a
+    /// client, such as a JSON protocol that reads enums as strings.
+    /// </summary>
+    protected HubConnection HubConnectionFor(
+        string path,
+        Action<IHubConnectionBuilder> configure,
+        params (string Name, string Value)[] headers)
     {
         ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(configure);
 
         var server = host.Server;
 
-        var connection = new HubConnectionBuilder()
+        var builder = new HubConnectionBuilder()
             .WithUrl(new Uri(server.BaseAddress, path), options =>
             {
                 options.Transports = HttpTransportType.WebSockets;
@@ -145,8 +157,11 @@ public abstract class ApiTestBase<TContext>(ITestDatabaseSessionSource<TContext>
 
                     return await client.ConnectAsync(context.Uri, ct);
                 };
-            })
-            .Build();
+            });
+
+        configure(builder);
+
+        var connection = builder.Build();
 
         _hubConnections.Add(connection);
 

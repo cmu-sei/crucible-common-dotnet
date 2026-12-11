@@ -4,6 +4,7 @@
 using Crucible.Common.Testing;
 using Crucible.Common.Testing.ProbeApi;
 using Crucible.Common.Testing.Tests.Support;
+using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Crucible.Common.Testing.Tests;
@@ -87,6 +88,18 @@ public class SessionTeardownTests(ProbeDatabase database, ProbeAppFactory factor
 
         await hub.StartAsync(Ct);
 
+        Assert.Equal(1, Factory.Sessions.Running(Guid.Parse(SessionId)));
+    }
+
+    [Fact]
+    public async Task A_configured_hub_connection_gets_the_configuration_and_is_counted_like_any_other()
+    {
+        IHubConnectionBuilder? configured = null;
+
+        var hub = HubConnectionFor("/hub", builder => configured = builder);
+        await hub.StartAsync(Ct);
+
+        Assert.NotNull(configured);
         Assert.Equal(1, Factory.Sessions.Running(Guid.Parse(SessionId)));
     }
 
