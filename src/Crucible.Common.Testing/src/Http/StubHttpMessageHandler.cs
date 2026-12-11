@@ -65,8 +65,6 @@ public sealed class StubHttpMessageHandler : HttpMessageHandler
     private readonly ConcurrentDictionary<string, Exception> _failures = [];
     private readonly Lock _recording = new();
     private readonly Lock _routing = new();
-    private readonly SemaphoreSlim _responding = new(1, 1);
-    private int _waitingForResponder;
 
     private readonly List<SentRequest> _sent = [];
     private readonly List<Rule> _rules = [];
@@ -105,9 +103,6 @@ public sealed class StubHttpMessageHandler : HttpMessageHandler
             }
         }
     }
-
-    /// <summary>Requests waiting for their turn at the responders, for the harness's own tests.</summary>
-    internal int WaitingForResponder => Volatile.Read(ref _waitingForResponder);
 
     /// <summary>The path of each request as a route rule spells it, in order. Also a snapshot.</summary>
     public IReadOnlyList<string> Paths => [.. Sent.Select(x => x.Path)];
@@ -222,10 +217,9 @@ public sealed class StubHttpMessageHandler : HttpMessageHandler
     /// </summary>
     /// <remarks>
     /// The request's content has already been read once, buffered, so <paramref name="respond"/> can read it
-    /// again. Responders run one request at a time, so one that counts calls needs no locking of its own.
-    /// No responder may block: while one runs, every other request waiting on a responder waits too (a
-    /// request cancelled while it waits is cancelled, not answered). Like a route rule, a responder belongs
-    /// on a handler one test owns.
+    /// again. Requests sent at once run their responders at once, so one that counts calls counts with
+    /// <see cref="Interlocked"/>; a sequence of answers is simpler as route rules marked once, which are
+    /// spent under the handler's lock. Like a route rule, a responder belongs on a handler one test owns.
     /// </remarks>
     public StubHttpMessageHandler AnswersWith(Func<HttpRequestMessage, HttpResponseMessage?> respond)
     {
@@ -300,9 +294,13 @@ public sealed class StubHttpMessageHandler : HttpMessageHandler
                 responders = [.. _responders];
             }
 
-            if (responders.Length > 0)
+            foreach (var respond in responders)
             {
-                return await AskResponders(request, responders, cancellationToken) ?? Unmatched(request, uri);
+                if (respond(request) is { } answered)
+                {
+                    answered.RequestMessage ??= request;
+                    return answered;
+                }
             }
 
             return Unmatched(request, uri);
@@ -326,49 +324,6 @@ public sealed class StubHttpMessageHandler : HttpMessageHandler
             Content = new StringContent(body, Encoding.UTF8, "application/json"),
             RequestMessage = request
         };
-    }
-
-    /// <summary>
-    /// The responders' answer, or null when every one passed. One request at a time, so a responder that
-    /// counts calls is written as if it were alone.
-    /// </summary>
-    private async Task<HttpResponseMessage?> AskResponders(
-        HttpRequestMessage request,
-        Func<HttpRequestMessage, HttpResponseMessage?>[] responders,
-        CancellationToken cancellationToken)
-    {
-        Interlocked.Increment(ref _waitingForResponder);
-
-        try
-        {
-            await _responding.WaitAsync(cancellationToken);
-        }
-        finally
-        {
-            Interlocked.Decrement(ref _waitingForResponder);
-        }
-
-        try
-        {
-            // Again once the turn is ours: SemaphoreSlim can hand the permit to a waiter whose token was
-            // cancelled a moment before, and a cancelled request must not be answered.
-            cancellationToken.ThrowIfCancellationRequested();
-
-            foreach (var respond in responders)
-            {
-                if (respond(request) is { } answered)
-                {
-                    answered.RequestMessage ??= request;
-                    return answered;
-                }
-            }
-
-            return null;
-        }
-        finally
-        {
-            _responding.Release();
-        }
     }
 
     /// <summary>404, or a throw after <see cref="RefusesUnmatched"/>.</summary>
