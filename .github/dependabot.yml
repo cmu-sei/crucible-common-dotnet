@@ -61,8 +61,12 @@ updates:
     # moves every app's tests onto a release its deployed API doesn't run (EF Core, Npgsql), or fails
     # their restore (xunit.v3 pins its sub-packages exactly; a higher NSubstitute is a downgrade error
     # for a project that pins its own). These move by hand, with the reasoning in the package's csproj.
-    # All of EF Core is held, so the tests' and the probe app's EF packages (Design depends on
-    # Relational at its own version) move together with it.
+    # The rules cover the whole entry, so the test project's and probe app's own EF Core and Npgsql
+    # pins (InMemory, Design, Relational, Npgsql; Design depends on Relational at its own version)
+    # also move by hand, and security updates for these packages get no PR here either. Neither project
+    # is packed; the apps' own EF Core and Npgsql versions are what ship.
+    # Mvc.Testing, SignalR.Client and Testcontainers stay at the latest release: apps take them through
+    # the package rather than referencing their own.
     ignore:
       - dependency-name: "Microsoft.EntityFrameworkCore*"
       - dependency-name: Npgsql.EntityFrameworkCore.PostgreSQL
