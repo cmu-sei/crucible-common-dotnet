@@ -49,6 +49,23 @@ public class StartupCheckTests
     }
 
     [Fact]
+    public async Task A_context_that_brings_its_own_postgres_connection_is_refused_before_migrating()
+    {
+        await using var database = new PostgresTestDatabase<ProbeDbContext>(new()
+        {
+            Name = "own_connection",
+            TestAssembly = "Crucible.Common.Testing.Tests",
+            CreateContext = (_, _) => new ProbeDbContext(new DbContextOptionsBuilder<ProbeDbContext>()
+                .UseNpgsql("Host=developer.invalid;Port=5432;Database=someone_elses;Password=secret").Options)
+        });
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(database.BeginSessionAsync);
+
+        Assert.StartsWith("The test database context connects to developer.invalid:5432/someone_elses, not the test server's", error.Message);
+        Assert.DoesNotContain("secret", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_template_with_no_migrations_applied_is_refused()
     {
         await using var database = new PostgresTestDatabase<EmptyDbContext>(new()

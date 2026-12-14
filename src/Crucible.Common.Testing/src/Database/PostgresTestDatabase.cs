@@ -204,6 +204,10 @@ public sealed class PostgresTestDatabase<TContext> : ITestDatabaseSessionSource<
                         "CreateContext must apply the configuration it is given.");
                 }
 
+                // Also before migrating: a context on Npgsql that brought its own connection string (a
+                // developer's database, say) would otherwise have the migrations run against it.
+                RefuseUnlessTemplate(context.Database.GetDbConnection().ConnectionString);
+
                 await context.Database.MigrateAsync();
 
                 var pending = (await context.Database.GetPendingMigrationsAsync()).ToArray();
@@ -236,6 +240,26 @@ public sealed class PostgresTestDatabase<TContext> : ITestDatabaseSessionSource<
         }
 
         AnnounceProvider(Banner(_options.TestAssembly));
+    }
+
+    /// <summary>
+    /// Throws unless <paramref name="connectionString"/> names this run's server and template database.
+    /// Names only where it points, never the credentials.
+    /// </summary>
+    private void RefuseUnlessTemplate(string? connectionString)
+    {
+        var expected = new NpgsqlConnectionStringBuilder(ConnectionStringFor(_templateDatabase));
+        var actual = new NpgsqlConnectionStringBuilder(connectionString ?? string.Empty);
+
+        if (!string.Equals(actual.Host, expected.Host, StringComparison.OrdinalIgnoreCase) ||
+            actual.Port != expected.Port ||
+            !string.Equals(actual.Database, expected.Database, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                $"The test database context connects to {actual.Host}:{actual.Port}/{actual.Database}, not the " +
+                $"test server's {expected.Host}:{expected.Port}/{expected.Database}, so the migrations were not " +
+                "run. CreateContext must apply the configuration it is given.");
+        }
     }
 
     /// <summary>
