@@ -15,9 +15,17 @@ updates:
     commit-message:
       prefix: chore(deps)
 
-  # The libraries' and tests' NuGet dependencies.
+  # The libraries' and tests' NuGet dependencies, apart from Crucible.Common.Testing's (below).
+  # Directories are listed rather than "/", so the two entries never overlap: a new project goes in
+  # one of them, with the projects it references.
   - package-ecosystem: nuget
-    directory: /
+    directories:
+      - /src/Crucible.Common.Authentication
+      - /src/Crucible.Common.EntityEvents
+      - /src/Crucible.Common.EntityEvents.Generators
+      - /src/Crucible.Common.ServiceDefaults
+      - /src/Crucible.Common.Utilities
+      - /test/Crucible.Common.Tests
     schedule:
       interval: weekly
     # Wait before taking new releases: hijacked versions are usually caught and pulled within days.
@@ -31,3 +39,38 @@ updates:
         # A group without patterns outranks every other group's wildcard.
         patterns: ["*"]
         update-types: [minor, patch]
+
+  # Crucible.Common.Testing, with its tests and the probe app they host (both reference it).
+  - package-ecosystem: nuget
+    directories:
+      - /src/Crucible.Common.Testing
+      - /test/Crucible.Common.Testing.Tests
+      - /test/Crucible.Common.Testing.ProbeApi
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 5
+      semver-major-days: 30
+      semver-minor-days: 7
+      semver-patch-days: 3
+    groups:
+      testing-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    # The package's minimum versions of what each app's test project also references. Raising one
+    # moves every app's tests onto a release its deployed API doesn't run (EF Core, Npgsql), or fails
+    # their restore (xunit.v3 pins its sub-packages exactly; a higher NSubstitute is a downgrade error
+    # for a project that pins its own). These move by hand, with the reasoning in the package's csproj.
+    # The rules cover the whole entry, so the test project's and probe app's own EF Core and Npgsql
+    # pins (InMemory, Design, Relational, Npgsql; Design depends on Relational at its own version)
+    # also move by hand, and security updates for these packages get no PR here either. Neither project
+    # is packed; the apps' own EF Core and Npgsql versions are what ship.
+    # Mvc.Testing, SignalR.Client and Testcontainers stay at the latest release. Apps take the first two
+    # through the package; an app that references Testcontainers itself is offered the same release by
+    # its own Dependabot, and a pin left behind fails its restore with a downgrade error, not silently.
+    ignore:
+      - dependency-name: "Microsoft.EntityFrameworkCore*"
+      - dependency-name: Npgsql.EntityFrameworkCore.PostgreSQL
+      - dependency-name: NSubstitute
+      - dependency-name: xunit.v3.extensibility.core
+      - dependency-name: xunit.v3.assert
