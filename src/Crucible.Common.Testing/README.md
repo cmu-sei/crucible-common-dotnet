@@ -59,6 +59,19 @@ Register it and the database fixture as xunit assembly fixtures. The `IMessageSi
 factory is where host log lines that no test owns go (startup, background work); run with
 `--xunit-diagnostics on` to see them. Each test's own host log lines are in its output.
 
+## What tests on one host share
+
+The database and the log output are per test. The factory's `OutboundHttp` and `Hub<THub>()` are not: one
+of each serves every test on the host, in parallel. On them:
+
+- Arrange answers on `OutboundHttp` by an absolute url no other test uses (`Respond`, `RespondJson`, ...).
+  Route rules and `AnswersWith` responders match any request, so put them on a handler the test owns
+  (`new StubHttpMessageHandler()` handed to the code under test, or a per-class factory).
+- Read recordings by something the test owns: its url (`Requests`, `Sent`), its group or user id
+  (`ToGroup`, `ToUser`). Never by count, position or "nothing else was sent", and not from `Calls`,
+  `ToAll()` or the client factory's `Names`, which hold every test's.
+- `HubRecorder.FailsFor` fails that group's sends for every test, so name a group only that test uses.
+
 ## What the database registration does not test
 
 `AddTestDatabase` replaces the application's context registration, pooled or not, with a new context
