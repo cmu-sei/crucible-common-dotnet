@@ -9,9 +9,12 @@
     <Project Path="src/Crucible.Common.EntityEvents/Crucible.Common.EntityEvents.csproj" />
     <Project Path="src/Crucible.Common.EntityEvents.Generators/Crucible.Common.EntityEvents.Generators.csproj" />
     <Project Path="src/Crucible.Common.ServiceDefaults/Crucible.Common.ServiceDefaults.csproj" />
+    <Project Path="src/Crucible.Common.Testing/Crucible.Common.Testing.csproj" />
     <Project Path="src/Crucible.Common.Utilities/Crucible.Common.Utilities.csproj" />
   </Folder>
   <Folder Name="/test/">
+    <Project Path="test/Crucible.Common.Testing.ProbeApi/Crucible.Common.Testing.ProbeApi.csproj" />
+    <Project Path="test/Crucible.Common.Testing.Tests/Crucible.Common.Testing.Tests.csproj" />
     <Project Path="test/Crucible.Common.Tests/Crucible.Common.Tests.csproj" />
   </Folder>
 </Solution>
