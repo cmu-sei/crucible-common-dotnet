@@ -65,8 +65,9 @@ updates:
     # pins (InMemory, Design, Relational, Npgsql; Design depends on Relational at its own version)
     # also move by hand, and security updates for these packages get no PR here either. Neither project
     # is packed; the apps' own EF Core and Npgsql versions are what ship.
-    # Mvc.Testing, SignalR.Client and Testcontainers stay at the latest release: apps take them through
-    # the package rather than referencing their own.
+    # Mvc.Testing, SignalR.Client and Testcontainers stay at the latest release. Apps take the first two
+    # through the package; an app that references Testcontainers itself is offered the same release by
+    # its own Dependabot, and a pin left behind fails its restore with a downgrade error, not silently.
     ignore:
       - dependency-name: "Microsoft.EntityFrameworkCore*"
       - dependency-name: Npgsql.EntityFrameworkCore.PostgreSQL
